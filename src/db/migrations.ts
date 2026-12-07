@@ -526,10 +526,15 @@ export async function runMigrations(db: SQLiteDatabase): Promise<void> {
   );
   const currentVersion = result?.version ?? 0;
 
-  // Run pending migrations
+  // Run pending migrations. Each migration is one transaction: an ALTER that
+  // fails halfway through a multi-column migration must roll back entirely,
+  // otherwise the schema version stays behind while the schema is half-built
+  // (the v19 repair pass exists because that happened for real).
   for (const migration of MIGRATIONS) {
     if (migration.version > currentVersion) {
-      await migration.up(db);
+      await db.withTransactionAsync(async () => {
+        await migration.up(db);
+      });
     }
   }
 

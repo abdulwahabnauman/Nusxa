@@ -5,6 +5,7 @@
  */
 import { PrescriptionJSON } from '../ai/types';
 import { DEFAULT_SCHEDULE_TIMES } from '../constants/medical';
+import { getDatabase } from '../db/database';
 import { createPrescription, getAllPrescriptions, hardDeletePrescription } from '../db/repositories/prescription';
 import { createMedicine, getActiveMedicines, getAllMedicines, updateMedicine, hardDeleteMedicine, getMedicinesByPrescription } from '../db/repositories/medicine';
 import { createSchedule, getSchedulesByMedicine, updateSchedule, hardDeleteSchedule } from '../db/repositories/schedule';
@@ -411,6 +412,14 @@ export async function savePrescription(
   schedules: ScheduleDraft[],
   imageUri?: string | null
 ): Promise<{ added: number; updated: number }> {
+  // One transaction for the whole save. Before this, a crash between the
+  // prescription row and its medicines/schedules left a half-saved visit on
+  // disk, and a failed notification arm could strand an orphan schedule.
+  const db = getDatabase();
+  let added = 0;
+  let updated = 0;
+
+  await db.withTransactionAsync(async () => {
   const today = getTodayISO();
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const existing = await getActiveMedicines();
@@ -440,9 +449,6 @@ export async function savePrescription(
       treatment_status: 'active',
     });
   }
-
-  let added = 0;
-  let updated = 0;
 
   for (let i = 0; i < prescription.medicines.length; i++) {
     const med = prescription.medicines[i]!;
@@ -538,6 +544,7 @@ export async function savePrescription(
     await armSchedules(medicineId, schedule, timezone, today);
     added++;
   }
+  });
 
   return { added, updated };
 }
@@ -565,10 +572,13 @@ export interface ManualMedicineInput {
  * it exactly like a verified scan result.
  */
 export async function addMedicineManually(input: ManualMedicineInput): Promise<string> {
+  const db = getDatabase();
+  const medicineId = generateId();
+
+  await db.withTransactionAsync(async () => {
   const today = getTodayISO();
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const prescriptionId = generateId();
-  const medicineId = generateId();
   const name = input.name.trim();
   const dosage = input.dosage?.trim() || null;
 
@@ -649,6 +659,7 @@ export async function addMedicineManually(input: ManualMedicineInput): Promise<s
       notification_id: notificationId,
     });
   }
+  });
 
   return medicineId;
 }

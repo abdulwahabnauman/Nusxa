@@ -217,6 +217,8 @@ export const en = {
     setThemeA11y: 'Set theme to {theme}',
     setLanguageA11y: 'Set language to {language}',
     setSnoozeA11y: 'Set snooze to {n} minutes',
+    preciseAlarms: 'Precise reminders',
+    preciseAlarmsDesc: "Allow exact alarms for Nusxa in Android's 'Alarms & reminders' access. Otherwise reminders may arrive late.",
   },
   // Scanner
   scanner: {
@@ -611,6 +613,10 @@ export const en = {
     message: 'The app hit an unexpected error. Your data is safe on this device.',
     retry: 'Try again',
     shareDetails: 'Share error details',
+  },
+  dbError: {
+    title: 'Nusxa could not open its database',
+    body: 'Your medication data stays on this device and was not changed. Please try again.',
   },
   // App lock gate
   lock: {

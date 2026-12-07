@@ -58,6 +58,13 @@ jest.mock('../../db/repositories/schedule', () => ({
 jest.mock('../../db/repositories/dose', () => ({
   getDoseRecordsBySchedule: jest.fn(),
 }));
+// The real save path runs inside one SQLite transaction; the mock just runs
+// the callback so repository/notification assertions stay unchanged.
+jest.mock('../../db/database', () => ({
+  getDatabase: () => ({
+    withTransactionAsync: (fn: () => Promise<void>) => fn(),
+  }),
+}));
 jest.mock('../notifications', () => ({
   scheduleDoseNotification: jest.fn(),
   cancelNotification: jest.fn(),

@@ -214,6 +214,8 @@ export const ur: TranslationKeys = {
     setThemeA11y: 'تھیم {theme} مقرر کریں',
     setLanguageA11y: 'زبان {language} مقرر کریں',
     setSnoozeA11y: 'سنوز {n} منٹ مقرر کریں',
+    preciseAlarms: 'درست وقت کی یاد دہانیاں',
+    preciseAlarmsDesc: "اینڈرائیڈ کی 'Alarms & reminders' رسائی میں نُسخہ کو درست الارم کی اجازت دیں، ورنہ یاد دہانیاں تاخیر سے آ سکتی ہیں۔",
   },
   scanner: {
     title: 'نسخہ اسکین کریں',
@@ -591,6 +593,10 @@ export const ur: TranslationKeys = {
     message: 'ایپ میں ایک غیر متوقع خرابی پیش آئی۔ آپ کا ڈیٹا اس ڈیوائس پر محفوظ ہے۔',
     retry: 'دوبارہ کوشش کریں',
     shareDetails: 'خرابی کی تفصیلات شیئر کریں',
+  },
+  dbError: {
+    title: 'نُسخہ اپنا ڈیٹا بیس کھول نہیں سکا',
+    body: 'آپ کے دواؤں کا ڈیٹا اسی ڈیوائس پر محفوظ ہے اور تبدیل نہیں ہوا۔ براہ کرم دوبارہ کوشش کریں۔',
   },
   // App lock gate
   lock: {

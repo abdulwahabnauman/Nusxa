@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, StyleSheet, LogBox, AppState } from 'react-native';
+import { View, StyleSheet, LogBox, AppState, Text } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import Constants from 'expo-constants';
@@ -26,9 +26,10 @@ import { useThemeStore, hydrateTheme } from '../src/stores/theme-store';
 import { configureNotifications, syncRefillNotifications, syncFollowUpNotifications } from '../src/utils/notifications';
 import { dedupeActiveMedicines, cleanupDeadSchedules } from '../src/utils/savePrescription';
 import { useNotificationResponseHandler } from '../src/hooks/useNotificationHandler';
-import { I18nProvider } from '../src/i18n';
+import { I18nProvider, useI18n } from '../src/i18n';
 import { AnimatedSplash, SPLASH_BACKGROUND } from '../src/components/ui/AnimatedSplash';
 import { BiometricLock } from '../src/components/ui/BiometricLock';
+import { Button } from '../src/components/ui/Button';
 import OnboardingScreen from './onboarding';
 import { ErrorBoundary } from '../src/components/ui/ErrorBoundary';
 import { GlobalToast } from '../src/components/ui/GlobalToast';
@@ -57,13 +58,16 @@ const queryClient = new QueryClient({
 });
 
 function AppContent() {
-  const { colors, mode } = useTheme();
+  const { colors, mode, typography, spacing } = useTheme();
+  const { t } = useI18n();
   const { setProfile, setLoaded, profile, isLoaded } = useAuthStore();
   const appLockEnabled = useAuthStore((s) => s.appLockEnabled);
   const isLocked = useAuthStore((s) => s.isLocked);
   const setAppLockEnabled = useAuthStore((s) => s.setAppLockEnabled);
   const setLocked = useAuthStore((s) => s.setLocked);
   const [dbReady, setDbReady] = useState(false);
+  const [dbFatal, setDbFatal] = useState(false);
+  const [initAttempt, setInitAttempt] = useState(0);
   const [splashAnimationDone, setSplashAnimationDone] = useState(false);
   const syncLanguage = useSettingsStore((s) => s.setLanguage);
   const syncElderlyMode = useThemeStore((s) => s.setElderlyMode);
@@ -113,9 +117,15 @@ function AppContent() {
           try {
             await openDatabase();
           } catch (secondError) {
-            console.error('[Init] Database failed again, app will run offline:', secondError);
+            // The app cannot function without its database. Continuing (the
+            // old behavior) rendered empty screens with every query throwing —
+            // show a real error with a retry instead of pretending to work.
+            console.error('[Init] Database failed twice, showing recovery screen:', secondError);
+            setDbFatal(true);
+            return;
           }
         }
+        setDbReady(true);
 
         // Self-heal the singleton profile row. Restores of backups exported
         // without a profile (and some upgrade paths) can leave the table
@@ -221,12 +231,11 @@ function AppContent() {
         console.error('[Init] Fatal initialization error:', error);
         // Critical failures still caught here
       } finally {
-        setDbReady(true);
         setLoaded(true);
       }
     }
     init();
-  }, [setProfile, setLoaded, setAppLockEnabled, setLocked, syncLanguage, syncElderlyMode, syncHighContrast, restoreThemePreference]);
+  }, [initAttempt, setProfile, setLoaded, setAppLockEnabled, setLocked, syncLanguage, syncElderlyMode, syncHighContrast, restoreThemePreference]);
 
   // Lock the app as soon as it drops to the background when app lock is on.
   // Reads the store imperatively so the listener never goes stale. Transient
@@ -255,6 +264,39 @@ function AppContent() {
   // completes and setProfile() flips this off.
   const showOnboarding =
     !profile || !profile.onboarding_complete || (!profile.name && !profile.name_ur);
+
+  const retryInit = () => {
+    setDbFatal(false);
+    setDbReady(false);
+    setLoaded(false);
+    setInitAttempt((n) => n + 1);
+  };
+
+  if (dbFatal) {
+    return (
+      <View style={[styles.fatal, { backgroundColor: colors.background.primary }]}>
+        <Text
+          style={[typography.heading.h3, { color: colors.text.primary, textAlign: 'center' }]}
+          accessibilityRole="header"
+        >
+          {t.dbError.title}
+        </Text>
+        <Text
+          style={[
+            typography.body.base,
+            { color: colors.text.secondary, textAlign: 'center', marginTop: spacing.sm },
+          ]}
+        >
+          {t.dbError.body}
+        </Text>
+        <Button
+          title={t.common.retry}
+          onPress={retryInit}
+          style={{ marginTop: spacing.lg, alignSelf: 'stretch' }}
+        />
+      </View>
+    );
+  }
 
   if (!dbReady || !isLoaded || !splashAnimationDone || !fontsLoaded) {
     return (
@@ -333,5 +375,11 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  fatal: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 32,
   },
 });
