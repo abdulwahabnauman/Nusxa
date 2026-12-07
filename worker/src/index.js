@@ -309,23 +309,20 @@ async function handleVision(request, env) {
   }
 }
 
-// Per-IP rate limiting defense against proxy quota scraping
+// Per-IP rate limiting defense against proxy quota scraping.
+//
+// The in-memory Map is scoped to one isolate, and Cloudflare runs many
+// isolates across many data centers — on its own it under-counts by an
+// unbounded factor. The Cache API counter is shared by every isolate in a
+// data center and survives isolate restarts, which makes the documented
+// limits meaningful. Neither is a global guarantee; provider-side spend
+// caps remain the real backstop.
 const ipRateLimits = new Map();
 const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 const MAX_VISION_PER_HOUR = 20;
 const MAX_CHAT_PER_HOUR = 60;
 
-function checkRateLimit(ip, pathname) {
-  if (!ip) return true;
-  const now = Date.now();
-
-  // Periodic eviction of expired IP window records to bound memory
-  if (ipRateLimits.size > 1000) {
-    for (const [k, v] of ipRateLimits.entries()) {
-      if (now > v.resetAt) ipRateLimits.delete(k);
-    }
-  }
-
+function countLocally(ip, pathname, now) {
   const key = `${ip}:${pathname}`;
   const record = ipRateLimits.get(key) || { count: 0, resetAt: now + RATE_LIMIT_WINDOW_MS };
 
@@ -334,13 +331,51 @@ function checkRateLimit(ip, pathname) {
     record.resetAt = now + RATE_LIMIT_WINDOW_MS;
   }
 
-  const limit = pathname === '/vision' ? MAX_VISION_PER_HOUR : MAX_CHAT_PER_HOUR;
-  if (record.count >= limit) {
-    return false;
-  }
-
   record.count++;
   ipRateLimits.set(key, record);
+  return record.count;
+}
+
+async function checkRateLimit(ip, pathname) {
+  if (!ip) return true;
+  const now = Date.now();
+  const limit = pathname === '/vision' ? MAX_VISION_PER_HOUR : MAX_CHAT_PER_HOUR;
+
+  // Periodic eviction of expired IP window records to bound memory
+  if (ipRateLimits.size > 1000) {
+    for (const [k, v] of ipRateLimits.entries()) {
+      if (now > v.resetAt) ipRateLimits.delete(k);
+    }
+  }
+
+  // Cheap per-isolate check first — catches bursts without a cache roundtrip.
+  if (countLocally(ip, pathname, now) > limit) return false;
+
+  // Colo-shared counter. Read-modify-write is not atomic, so a tight burst
+  // can slip a few requests through; the limit is a quota guard, not billing.
+  try {
+    const windowId = Math.floor(now / RATE_LIMIT_WINDOW_MS);
+    const cacheKey = new Request(
+      `https://rate-limit.invalid/${windowId}${pathname}/${encodeURIComponent(ip)}`
+    );
+    const cache = caches.default;
+    const cached = await cache.match(cacheKey);
+    let count = cached ? Number.parseInt(await cached.text(), 10) || 0 : 0;
+    if (count >= limit) return false;
+
+    count++;
+    const ttlSeconds = Math.max(
+      1,
+      Math.ceil(((windowId + 1) * RATE_LIMIT_WINDOW_MS - now) / 1000)
+    );
+    await cache.put(
+      cacheKey,
+      new Response(String(count), { headers: { 'Cache-Control': `max-age=${ttlSeconds}` } })
+    );
+  } catch {
+    // Cache API unavailable — the per-isolate count already applied above.
+  }
+
   return true;
 }
 
@@ -370,7 +405,7 @@ export default {
 
     // IP rate limiting check
     const clientIp = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'anonymous';
-    if (!checkRateLimit(clientIp, url.pathname)) {
+    if (!(await checkRateLimit(clientIp, url.pathname))) {
       console.warn(`[proxy] Rate limit exceeded for IP ${clientIp} on ${url.pathname}`);
       return errorReply('rate_limited', 429, 300);
     }

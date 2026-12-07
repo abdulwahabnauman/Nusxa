@@ -44,12 +44,19 @@ bring-your-own-key mode.
 
 - `APP_KEY` is required. The worker refuses every POST without an `x-app-key` header (the `GET /`
   health check still answers), so a deploy missing the secret fails loudly.
-- **Built-in per-IP rate limiting**: The worker enforces in-memory sliding-window throttling
+- **Built-in per-IP rate limiting**: The worker enforces sliding-window throttling
   (20 vision requests/hour, 60 chat requests/hour per client IP) using `CF-Connecting-IP`
-  or `X-Forwarded-For`. An LRU memory cap prevents instance memory exhaustion.
+  or `X-Forwarded-For`. Counters are kept in two layers: an in-memory map per isolate
+  (instant burst protection) plus a Cache API counter shared by all isolates in the
+  same data center. Neither layer is global across data centers — for a strict global
+  limit, bind a KV namespace or Durable Object and read the counter from there.
 - When rate-limited, the worker returns `429 Too Many Requests` accompanied by standard
   `Retry-After: <seconds>` headers, which the client application parses to display precise
   backoff timers.
+- `APP_KEY` ships inside the app bundle, so treat it as a speed bump, not a security
+  boundary — anyone can extract it. **Set hard spend/usage caps on the Gemini, Groq and
+  OpenRouter accounts.** That cap, not the proxy, is what bounds abuse cost. For a
+  stronger gate, add Play Integrity / App Attest verification before issuing real traffic.
 - For additional enterprise DDoS protection, Cloudflare WAF rate limiting rules can also be
   layered on the `/chat` and `/vision` paths.
 - Free model quotas are per-key and shared by all app users (Groq is primary
