@@ -8,12 +8,8 @@ import { getAllPrescriptions } from '../db/repositories/prescription';
 import { estimateDaysUntilRefillFromFrequency } from './inventory';
 import { getKV, setKV } from '../db/repositories/kv';
 import { getTodayISO, getDaysAgoISO } from './date';
-import {
-  occurrenceDates,
-  parseDaysOfWeek,
-  repeatFromSchedule,
-  scheduleOccursOn,
-} from './repeat';
+import { occurrenceDates, parseDaysOfWeek, repeatFromSchedule, scheduleOccursOn } from './repeat';
+import { budgetArms, oneShotBudget } from './notificationBudget';
 
 /* Android channel used for all medicine reminders */
 export const DOSE_CHANNEL_ID = 'medication-reminders';
@@ -41,6 +37,8 @@ interface ReminderCopy {
   refillBody: (name: string, days: number) => string;
   followUpTitle: string;
   followUpBody: (doctor: string, date: string) => string;
+  rearmTitle: string;
+  rearmBody: string;
   actionTake: string;
   actionSnooze: string;
 }
@@ -59,6 +57,8 @@ const REMINDER_COPY: Record<'en' | 'ur', ReminderCopy> = {
     refillBody: (name, days) => `You have about ${days} day${days === 1 ? '' : 's'} of ${name} left. Plan a refill soon.`,
     followUpTitle: 'Doctor visit coming up',
     followUpBody: (doctor, date) => `Your follow-up${doctor ? ` with ${doctor}` : ''} is on ${date}.`,
+    rearmTitle: 'Keep your reminders running',
+    rearmBody: 'Open Nusxa once so upcoming dose reminders stay scheduled.',
     actionTake: 'Mark taken',
     actionSnooze: 'Snooze',
   },
@@ -75,6 +75,8 @@ const REMINDER_COPY: Record<'en' | 'ur', ReminderCopy> = {
     refillBody: (name, days) => `${name} تقریباً ${days} دن کے لیے باقی ہے۔ جلد نئی خریداری کا منصوبہ بنائیں۔`,
     followUpTitle: 'ڈاکٹر سے ملاقات قریب ہے',
     followUpBody: (doctor, date) => `آپ کی فالو اپ${doctor ? ` ${doctor} کے ساتھ` : ''} ${date} کو ہے۔`,
+    rearmTitle: 'اپنی یاد دہانیاں جاری رکھیں',
+    rearmBody: 'نُسخہ ایک بار کھولیں تاکہ آنے والی خوراک کی یاد دہانیاں شیڈول رہیں۔',
     actionTake: 'لے لی',
     actionSnooze: 'ملتوی کریں',
   },
@@ -361,6 +363,41 @@ export async function scheduleEscalationReminder(params: {
   });
 }
 
+/** Identifier for the "open the app so reminders continue" nudge. */
+export const REARM_NOTIFICATION_ID = 'rearm-reminder';
+
+/** How many days before the armed window ends the re-arm nudge fires */
+const REARM_LEAD_DAYS = 2;
+
+/**
+ * Monthly/selected-day regimens are armed as dated one-shots for a bounded
+ * window (`OCCURRENCE_LOOKAHEAD_DAYS`), and the window only moves forward
+ * when the app opens. If the user stops opening Nusxa, those reminders
+ * would silently run out — so a single quiet nudge fires shortly before the
+ * last armed dose, asking them to reopen the app.
+ */
+export async function scheduleRearmReminder(at: Date): Promise<string | null> {
+  const hasPermission = await checkNotificationPermission();
+  if (!hasPermission) return null;
+
+  const copy = reminderCopy();
+
+  return Notifications.scheduleNotificationAsync({
+    identifier: REARM_NOTIFICATION_ID,
+    content: {
+      title: copy.rearmTitle,
+      body: copy.rearmBody,
+      data: { type: 'rearm' },
+      ...(Platform.OS === 'android' ? { channelId: REFILL_CHANNEL_ID } : {}),
+      sound: true,
+    },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.DATE,
+      date: at,
+    },
+  });
+}
+
 /** How many past days are backfilled with missed records when the app reopens (covers extended absences/hospital stays up to 30 days) */
 export const MISSED_CATCHUP_DAYS = 30;
 
@@ -432,6 +469,17 @@ export async function syncDoseNotifications(): Promise<void> {
     /** Schedules whose today-warning/escalation one-shots should survive */
     const warningScheduleIds = new Set<string>();
 
+    interface OneShotArm {
+      at: number;
+      run: () => Promise<unknown>;
+      /** Occurrence identifier that should survive the stray sweep */
+      keepId?: string;
+      /** Schedule whose warning/escalation this arm is */
+      warningScheduleId?: string;
+    }
+    const oneShotArms: OneShotArm[] = [];
+    let repeatingCount = 0;
+
     for (const schedule of schedules) {
       const ended = schedule.end_date !== null && schedule.end_date < today;
       const warningId = missedWarningNotificationId(schedule.id);
@@ -449,6 +497,7 @@ export async function syncDoseNotifications(): Promise<void> {
       const repeat = repeatFromSchedule(schedule);
 
       if (repeat.kind === 'daily') {
+        repeatingCount++;
         validIds.add(schedule.id);
         // Idempotent: re-registering with the same identifier replaces the
         // existing request, so this is safe to run on every load.
@@ -478,25 +527,29 @@ export async function syncDoseNotifications(): Promise<void> {
           // Today's slot may have already elapsed (the user opened the app
           // after the reminder time) — arming a past DATE trigger makes the
           // OS deliver it immediately.
-          if (new Date(`${dateISO}T${schedule.time}:00`).getTime() <= now.getTime()) continue;
+          const at = new Date(`${dateISO}T${schedule.time}:00`).getTime();
+          if (at <= now.getTime()) continue;
           const occurrenceId = doseOccurrenceNotificationId(schedule.id, dateISO);
-          validIds.add(occurrenceId);
-          await scheduleDoseNotification({
-            id: occurrenceId,
-            scheduleId: schedule.id,
-            medicineId: schedule.medicine_id,
-            medicineName,
-            dosage: medicine?.dosage ?? '',
-            mealInstruction: schedule.meal_instruction,
-            time: schedule.time,
-            dateISO,
+          oneShotArms.push({
+            at,
+            keepId: occurrenceId,
+            run: () =>
+              scheduleDoseNotification({
+                id: occurrenceId,
+                scheduleId: schedule.id,
+                medicineId: schedule.medicine_id,
+                medicineName,
+                dosage: medicine?.dosage ?? '',
+                mealInstruction: schedule.meal_instruction,
+                time: schedule.time,
+                dateISO,
+              }),
           });
         }
       }
 
       // Warnings and escalation only apply on days the dose actually runs
       if (!scheduleOccursOn(schedule, today)) continue;
-      warningScheduleIds.add(schedule.id);
 
       // Replace any stale one-shots with today's — only while still pending
       await cancelNotification(warningId).catch(() => {});
@@ -506,11 +559,16 @@ export async function syncDoseNotifications(): Promise<void> {
       const lead = Math.min(MISSED_WARNING_LEAD_MINUTES, Math.floor(schedule.window_minutes / 2));
       const warningAt = dateForTime(schedule.time, schedule.window_minutes - lead);
       if (warningAt.getTime() > now.getTime()) {
-        await scheduleMissedWarning({
-          scheduleId: schedule.id,
-          medicineId: schedule.medicine_id,
-          medicineName,
-          at: warningAt,
+        oneShotArms.push({
+          at: warningAt.getTime(),
+          warningScheduleId: schedule.id,
+          run: () =>
+            scheduleMissedWarning({
+              scheduleId: schedule.id,
+              medicineId: schedule.medicine_id,
+              medicineName,
+              at: warningAt,
+            }),
         });
       }
 
@@ -519,25 +577,68 @@ export async function syncDoseNotifications(): Promise<void> {
       if (reminderEscalation) {
         const escalationAt = dateForTime(schedule.time, schedule.window_minutes + ESCALATION_EXTRA_MINUTES);
         if (escalationAt.getTime() > now.getTime()) {
-          await scheduleEscalationReminder({
-            scheduleId: schedule.id,
-            medicineId: schedule.medicine_id,
-            medicineName,
-            at: escalationAt,
+          oneShotArms.push({
+            at: escalationAt.getTime(),
+            warningScheduleId: schedule.id,
+            run: () =>
+              scheduleEscalationReminder({
+                scheduleId: schedule.id,
+                medicineId: schedule.medicine_id,
+                medicineName,
+                at: escalationAt,
+              }),
           });
         }
       }
     }
 
+    // iOS keeps only 64 pending requests and silently drops the rest, so the
+    // one-shot budget is spent earliest-first — a reminder dropped for being
+    // three weeks away is harmless; one dropped for tomorrow is not.
+    const budget = oneShotBudget(Platform.OS, repeatingCount);
+    const keptArms = budgetArms(oneShotArms, budget);
+    for (const arm of keptArms) {
+      await arm.run();
+      if (arm.keepId) validIds.add(arm.keepId);
+      if (arm.warningScheduleId) warningScheduleIds.add(arm.warningScheduleId);
+    }
+
+    // Non-daily reminders only exist inside the armed window, which moves
+    // forward when the app opens. Nudge the user shortly before the last
+    // armed dose so the schedule never lapses silently.
+    let lastArmedOccurrenceAt: number | null = null;
+    for (const arm of keptArms) {
+      if (arm.keepId && (lastArmedOccurrenceAt === null || arm.at > lastArmedOccurrenceAt)) {
+        lastArmedOccurrenceAt = arm.at;
+      }
+    }
+    const nudgeAt = lastArmedOccurrenceAt !== null ? new Date(lastArmedOccurrenceAt) : null;
+    if (nudgeAt) {
+      nudgeAt.setDate(nudgeAt.getDate() - REARM_LEAD_DAYS);
+      nudgeAt.setHours(9, 0, 0, 0);
+    }
+    if (enabled && nudgeAt && nudgeAt.getTime() > now.getTime()) {
+      await scheduleRearmReminder(nudgeAt).catch(() => null);
+    } else {
+      await cancelNotification(REARM_NOTIFICATION_ID).catch(() => {});
+    }
+
     // Drop strays: reminders whose schedule no longer exists, is inactive,
-    // or has ended. Refill, snooze and follow-up notifications manage their
-    // own lifecycle.
+    // or has ended. Refill, snooze, follow-up and re-arm notifications
+    // manage their own lifecycle.
     const scheduled = await Notifications.getAllScheduledNotificationsAsync();
     const WARNING_PREFIX = 'missed-warning-';
     const ESCALATION_PREFIX = 'escalation-';
     for (const request of scheduled) {
       const id = String(request.identifier);
-      if (id.startsWith('refill-') || id.startsWith('snooze-') || id.startsWith('followup-')) continue;
+      if (
+        id.startsWith('refill-') ||
+        id.startsWith('snooze-') ||
+        id.startsWith('followup-') ||
+        id.startsWith('rearm-')
+      ) {
+        continue;
+      }
       const isWarning = id.startsWith(WARNING_PREFIX) || id.startsWith(ESCALATION_PREFIX);
       const baseId = id.startsWith(WARNING_PREFIX)
         ? id.slice(WARNING_PREFIX.length)
