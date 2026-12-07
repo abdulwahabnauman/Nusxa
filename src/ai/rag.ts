@@ -8,6 +8,7 @@
 
 import { DRUG_MONOGRAPHS, DrugMonograph } from '../db/schemas/drugMonographs';
 import { SOUTH_ASIAN_BRAND_TO_GENERIC } from '../constants/medical';
+import type { SQLiteDatabase } from 'expo-sqlite';
 
 export interface ClinicalMonographMatch {
   id?: string;
@@ -139,10 +140,10 @@ const BRAND_MAP: Record<string, string> = {
   xatral: 'tamsulosin',
 };
 
-function getDbInstance() {
+function getDbInstance(): SQLiteDatabase | null {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { getDatabase } = require('../db/database');
+    const { getDatabase } = require('../db/database') as typeof import('../db/database');
     return getDatabase();
   } catch {
     return null;

@@ -154,5 +154,6 @@ export function clearTelemetry(): void {
     totalLatencyMs: 0,
     totalTokens: 0,
     costSavedCents: 0,
+    ragRetrievals: 0,
   };
 }
