@@ -4,6 +4,11 @@ You cannot improve what you do not measure. This folder measures the
 prescription OCR pipeline end to end, so every pipeline change can be scored
 before and after.
 
+> **`results.csv` is a historical log, not a current benchmark.** The
+> committed rows end at the last recorded run; the golden set is currently
+> synthetic/typed pages, not real handwriting. Re-run `npm run eval` before
+> quoting any accuracy number.
+
 ## Layout
 
 ```

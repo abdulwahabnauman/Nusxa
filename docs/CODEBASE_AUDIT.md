@@ -14,6 +14,31 @@
 > Learn became "Your Medicines." Its DB layer and routes are still sitting in the
 > codebase, dormant, kept in case it gets revived later — that's a shelved feature,
 > not an unfinished one, so don't lump it in with genuinely left-out work.
+>
+> **STATUS UPDATE (Dec 2026) — reliability & security hardening pass:**
+> - **Alarms/permissions:** removed the Play-restricted `USE_EXACT_ALARM`; kept
+>   `SCHEDULE_EXACT_ALARM`; Settings → Notifications now has an Android 12+ row that
+>   deep-links to the system "Alarms & reminders" access screen (`Linking.sendIntent`,
+>   no extra dependency).
+> - **iOS 64-notification ceiling:** new `src/utils/notificationBudget.ts` caps dated
+>   one-shots (earliest-first, reserve of 6 slots) and a re-arm nudge
+>   (`rearm-reminder`) fires 2 days before the armed window ends so lapse-prone
+>   regimens don't silently run out.
+> - **Data integrity:** `savePrescription`, `addMedicineManually` and each pending
+>   migration now run inside a SQLite transaction; a failed second DB open shows a
+>   localized fatal screen with Retry instead of a blank app.
+> - **Security:** `allowBackup: false` pinned; PIN wrong-attempt count and lockout are
+>   persisted in SecureStore (force-quit no longer resets them); worker rate limiting
+>   is now per-isolate Map + colo-shared Cache API counter (documented as non-global in
+>   `worker/README.md`).
+> - **Tooling:** GitHub Actions CI (`.github/workflows/ci.yml`: tsc, expo lint, jest);
+>   new test suites for notification budgeting and migration ordering (21 suites / 232
+>   tests). `@react-navigation/bottom-tabs` is now a declared dependency.
+> - **Still open from this pass:** full i18n sweep (only new surfaces were localized),
+>   at-rest encryption of SQLite/chat history, large-screen refactors (`scan.tsx`,
+>   `settings.tsx`), real-photo OCR accuracy benchmark (eval golden set is still
+>   synthetic), and removal of leftover `as any`/console noise. `eval/README.md` now
+>   flags `results.csv` as a historical log.
 
 ---
 

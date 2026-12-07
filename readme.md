@@ -35,7 +35,7 @@ Scan the QR code with Expo Go on your phone.
 ```bash
 npm test
 ```
-Jest + `jest-expo` unit suites live in `src/utils/__tests__/` and cover the pure logic that clinical UX depends on: validation, inventory math, interaction checking, and `savePrescription` fuzzy duplicate matching (DB + notifications mocked).
+Jest + `jest-expo` unit suites live under `src/**/__tests__/` and cover the pure logic that clinical UX depends on: validation, inventory math, interaction checking, `savePrescription` fuzzy duplicate matching (DB + notifications mocked), migration ordering, and notification budgeting. CI (`.github/workflows/ci.yml`) runs `tsc`, `expo lint` and the suite on every push/PR.
 
 ### Configure the AI Services
 Nusxa uses three separate free-tier AI providers, split by task:
