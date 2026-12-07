@@ -39,8 +39,64 @@ export async function withLockExemption<T>(fn: () => Promise<T>): Promise<T> {
 const ENABLED_KEY = 'nusxa_app_lock_enabled';
 const PIN_KEY = 'nusxa_app_lock_pin';
 const BIOMETRIC_KEY = 'nusxa_app_lock_biometric';
+const ATTEMPTS_KEY = 'nusxa_app_lock_attempts_left';
+const LOCKOUT_KEY = 'nusxa_app_lock_lockout_until';
 
 export const PIN_LENGTH = 4;
+export const PIN_MAX_ATTEMPTS = 5;
+export const PIN_LOCKOUT_SECONDS = 30;
+
+export interface PinAttemptState {
+  attemptsLeft: number;
+  lockoutUntil: number | null;
+}
+
+/**
+ * Wrong-attempt state survives app restarts. It used to live only in
+ * component state, so force-quitting the app cleared the lockout and
+ * reopened the PIN pad — a 4-digit PIN then falls in minutes.
+ */
+export async function loadPinAttemptState(): Promise<PinAttemptState> {
+  try {
+    const [attemptsRaw, lockoutRaw] = await Promise.all([
+      SecureStore.getItemAsync(ATTEMPTS_KEY),
+      SecureStore.getItemAsync(LOCKOUT_KEY),
+    ]);
+    const parsedAttempts = attemptsRaw === null ? PIN_MAX_ATTEMPTS : Number(attemptsRaw);
+    const attemptsLeft =
+      Number.isFinite(parsedAttempts) && parsedAttempts >= 0 && parsedAttempts <= PIN_MAX_ATTEMPTS
+        ? parsedAttempts
+        : PIN_MAX_ATTEMPTS;
+    const parsedLockout = lockoutRaw ? Number(lockoutRaw) : NaN;
+    const lockoutUntil =
+      Number.isFinite(parsedLockout) && parsedLockout > Date.now() ? parsedLockout : null;
+    return { attemptsLeft, lockoutUntil };
+  } catch {
+    return { attemptsLeft: PIN_MAX_ATTEMPTS, lockoutUntil: null };
+  }
+}
+
+export async function savePinAttemptState(state: PinAttemptState): Promise<void> {
+  try {
+    await Promise.all([
+      SecureStore.setItemAsync(ATTEMPTS_KEY, String(state.attemptsLeft)),
+      SecureStore.setItemAsync(LOCKOUT_KEY, state.lockoutUntil === null ? '' : String(state.lockoutUntil)),
+    ]);
+  } catch {
+    // Best-effort: never block PIN entry on a keystore write failure.
+  }
+}
+
+export async function clearPinAttemptState(): Promise<void> {
+  try {
+    await Promise.all([
+      SecureStore.deleteItemAsync(ATTEMPTS_KEY),
+      SecureStore.deleteItemAsync(LOCKOUT_KEY),
+    ]);
+  } catch {
+    // Nothing to clear
+  }
+}
 
 /** App lock counts as enabled only when both the flag and a PIN exist */
 export async function isAppLockEnabled(): Promise<boolean> {
@@ -65,6 +121,7 @@ export async function disableAppLock(): Promise<void> {
   await SecureStore.deleteItemAsync(ENABLED_KEY);
   await SecureStore.deleteItemAsync(PIN_KEY);
   await SecureStore.deleteItemAsync(BIOMETRIC_KEY);
+  await clearPinAttemptState();
 }
 
 export async function verifyPin(pin: string): Promise<boolean> {

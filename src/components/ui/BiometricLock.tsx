@@ -19,15 +19,20 @@ import { getLocalizedName } from '../../utils/profileName';
 import type { Medicine } from '../../types/models';
 import {
   PIN_LENGTH,
+  PIN_LOCKOUT_SECONDS,
+  PIN_MAX_ATTEMPTS,
   authenticateWithBiometrics,
   biometricDevBypass,
+  clearPinAttemptState,
   getBiometricSupport,
   isBiometricPreferred,
+  loadPinAttemptState,
+  savePinAttemptState,
   verifyPin,
 } from '../../utils/appLock';
 
-const MAX_ATTEMPTS = 5;
-const LOCKOUT_SECONDS = 30;
+const MAX_ATTEMPTS = PIN_MAX_ATTEMPTS;
+const LOCKOUT_SECONDS = PIN_LOCKOUT_SECONDS;
 
 export function BiometricLock({ onUnlock }: { onUnlock: () => void }) {
   const { colors, typography: typ } = useTheme();
@@ -64,6 +69,23 @@ export function BiometricLock({ onUnlock }: { onUnlock: () => void }) {
       getActiveMedicines().then(setActiveMeds).catch(() => {});
     }
   }, [showEmergencyModal]);
+
+  // Wrong-attempt counts and the lockout deadline are persisted, so a
+  // force-quit no longer clears the 5-attempt limit.
+  useEffect(() => {
+    let cancelled = false;
+    loadPinAttemptState()
+      .then((state) => {
+        if (cancelled) return;
+        setAttemptsLeft(state.attemptsLeft);
+        setLockoutUntil(state.lockoutUntil);
+        setNow(Date.now());
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const lockedOut = lockoutUntil !== null && lockoutUntil > now;
   const biometricName = biometricLabel ?? t.lock.biometrics;
@@ -117,6 +139,7 @@ export function BiometricLock({ onUnlock }: { onUnlock: () => void }) {
         : await authPromise;
       if (!mountedRef.current) return;
       if (result.ok) {
+        void clearPinAttemptState();
         onUnlock();
         return;
       }
@@ -134,6 +157,7 @@ export function BiometricLock({ onUnlock }: { onUnlock: () => void }) {
       // biometric button unlock anyway so the flow is testable; the
       // automatic prompt on start still falls back to the PIN pad.
       if (interactive && biometricDevBypass()) {
+        void clearPinAttemptState();
         onUnlock();
         return;
       }
@@ -193,17 +217,21 @@ export function BiometricLock({ onUnlock }: { onUnlock: () => void }) {
       try {
         const ok = await verifyPin(next);
         if (ok) {
+          void clearPinAttemptState();
           onUnlock();
           return;
         }
         setPinInput('');
         const remaining = attemptsLeft - 1;
         if (remaining <= 0) {
+          const lockoutUntil = Date.now() + LOCKOUT_SECONDS * 1000;
           setAttemptsLeft(MAX_ATTEMPTS);
-          setLockoutUntil(Date.now() + LOCKOUT_SECONDS * 1000);
+          setLockoutUntil(lockoutUntil);
           setNow(Date.now());
+          void savePinAttemptState({ attemptsLeft: MAX_ATTEMPTS, lockoutUntil });
         } else {
           setAttemptsLeft(remaining);
+          void savePinAttemptState({ attemptsLeft: remaining, lockoutUntil: null });
           setError(
             remaining === 1
               ? t.lock.wrongPinOne
