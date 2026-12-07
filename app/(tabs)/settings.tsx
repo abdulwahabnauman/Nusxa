@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { View, Text, ScrollView, StyleSheet, Switch, TouchableOpacity, Alert, TextInput, I18nManager, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, Switch, TouchableOpacity, Alert, TextInput, I18nManager, KeyboardAvoidingView, Platform, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
@@ -47,6 +47,21 @@ import Animated, { FadeInUp } from 'react-native-reanimated';
 import { useI18n } from '../../src/i18n';
 
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+
+/**
+ * Android 12+ gates exact alarms behind a special access screen. Without it
+ * expo-notifications silently falls back to inexact alarms and medication
+ * reminders can arrive late, so send the user straight to that screen.
+ * `sendIntent` needs no extra dependency; on builds where the intent is not
+ * exposed, app settings is the next best step.
+ */
+async function openExactAlarmSettings(): Promise<void> {
+  try {
+    await Linking.sendIntent('android.settings.REQUEST_SCHEDULE_EXACT_ALARM');
+  } catch {
+    openAppSettings();
+  }
+}
 
 interface ApiKeyFieldProps {
   description: string;
@@ -871,6 +886,34 @@ export default function SettingsScreen() {
                   accessibilityLabel={t.settings.reminderEscalation}
                 />
               </View>
+              {Platform.OS === 'android' && Number(Platform.Version) >= 31 && (
+                <View style={[styles.row, { marginTop: spacing.md, paddingTop: spacing.md, borderTopWidth: 1, borderColor: colors.border.default }]}>
+                  <View style={{ flex: 1, marginEnd: spacing.sm }}>
+                    <Text style={[typography.body.base, { color: colors.text.primary }]}>
+                      {t.settings.preciseAlarms}
+                    </Text>
+                    <Text style={[typography.body.xs, { color: colors.text.secondary }]}>
+                      {t.settings.preciseAlarmsDesc}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={openExactAlarmSettings}
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      borderRadius: 8,
+                      backgroundColor: colors.background.subtle,
+                      borderColor: colors.border.default,
+                      borderWidth: 1,
+                    }}
+                    accessibilityLabel={t.settings.preciseAlarms}
+                  >
+                    <Text style={[typography.label.sm, { color: colors.accent.primary }]}>
+                      {t.scanner.openSettings}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
               {Platform.OS === 'android' && (
                 <View style={[styles.row, { marginTop: spacing.md, paddingTop: spacing.md, borderTopWidth: 1, borderColor: colors.border.default }]}>
                   <View style={{ flex: 1, marginEnd: spacing.sm }}>
