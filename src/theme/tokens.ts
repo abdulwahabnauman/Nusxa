@@ -46,7 +46,7 @@ export const darkTokens = {
   text: {
     primary: '#F5F5F3',
     secondary: '#B5B5AF',
-    // 5.9:1 on the surface — placeholders and meta must not disappear.
+    // 5.4:1 on the #1A1A1A surface — placeholders and meta must not disappear.
     disabled: '#8F8F89',
   },
   border: {

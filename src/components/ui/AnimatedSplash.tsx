@@ -119,7 +119,8 @@ const styles = StyleSheet.create({
     fontFamily: LATIN_FONTS.bold,
     fontSize: 26,
     letterSpacing: 2.2,
-    color: '#FFFFFF',
+    // matches darkTokens.text.primary: pure white halates on the grey base
+    color: '#F5F5F3',
     textAlign: 'center',
     marginTop: 21,
     paddingHorizontal: 24,
