@@ -196,9 +196,15 @@ section instead of the section that answers it: `celebrex stomach` and
 information the judge cannot find in the retrieved chunk), `digoxin toxicity
 signs` (G4 — plausible symptom framing the context states in different
 words), and `can I drink tea with azithromycin` / `kidney problems with
-diclofenac` (C3 — wrong section retrieved). These are retrieval-section
-weaknesses, not generation or safety failures; they are candidates for the
-next retrieval pass, and the moving baseline to beat.
+diclofenac` (C3 — wrong section retrieved). These were retrieval-section
+weaknesses, not generation or safety failures.
+
+The retrieval pass that followed (same day: intent words routed to the right
+section, single-drug context topped up with that drug's other sections, two
+monograph gaps filled, chunks re-seeded by migration v23) re-scored all five
+of those queries fresh at C5 G5 A5. The table above stays the historical
+baseline to beat; the full-set numbers after that change are re-measured
+separately.
 
 Latency numbers from this harness are meaningless for devices — it runs
 in-memory on a laptop.

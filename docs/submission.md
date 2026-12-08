@@ -186,8 +186,9 @@ Automated checks present in the repository and their **actual results** (latest 
 
 | Check | Command | Result |
 | ----- | ------- | ------ |
-| Unit tests (Jest + jest-expo, 24 suites / 267 tests) | `npm test` | **PASS** — 24/24 suites, 267/267 tests |
+| Unit tests (Jest + jest-expo, 24 suites / 273 tests) | `npm test` | **PASS** — 24/24 suites, 273/273 tests |
 | RAG retrieval golden set (50 bilingual queries, real FTS5) | `npm run eval:rag` | **PASS** — hit@1 100%, hit@5 100%, MRR 1.00, section-fit@3 100% |
+| RAG answer-quality eval (LLM-as-judge over the real answer path, 50 queries) | `npm run eval:quality` | **PASS (manual, needs `GROQ_API_KEY`; not in CI)** — 2026-12-08 baseline: context relevance 4.68/5, groundedness 4.90/5, answer relevance 4.98/5, zero compliance-gate replacements; the five sub-4 queries were re-scored 5/5/5 after the same-day retrieval pass |
 | Static type checking (strict TS) | `npx tsc --noEmit` | **PASS** — no diagnostics |
 | Lint (ESLint 9 + eslint-config-expo) | `npm run lint` | **PASS** — 0 errors, 4 pre-existing warnings (exhaustive-deps / unused var) |
 | OCR golden-set evaluation | `npm run eval` | **PASS on synthetic fixtures** — first run 2026-09-03 through the deployed worker proxy: 3/3 samples scored, the blank-paper negative returned zero medicines (no hallucination), and the 2100px page plus its 1568px-downscaled twin both scored 100% on name/dosage/frequency/duration. Synthetic typed pages only — real anonymized prescriptions remain the prerequisite for a meaningful accuracy figure |
@@ -197,7 +198,7 @@ Unit test scope (`src/**/__tests__/`): prescription validation, inventory/refill
 
 ```text
 TypeScript: PASS
-Tests:      PASS (267/267)
+Tests:      PASS (273/273)
 RAG eval:   PASS (hit@1 100%, MRR 1.00)
 Lint:       PASS (0 errors, 4 warnings)
 Build:      Not verified in the current environment

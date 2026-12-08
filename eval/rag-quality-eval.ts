@@ -16,6 +16,7 @@
  *   npm run eval:quality                 # full golden set
  *   npm run eval:quality -- --limit 10   # first N queries
  *   npm run eval:quality -- --tag urdu-script
+ *   npm run eval:quality -- --query celebrex    # queries containing a substring
  *   npm run eval:quality -- --fresh      # ignore the answer/score cache
  *
  * Answers and scores are cached in eval/.rag-quality-cache.json so re-runs and
@@ -106,20 +107,31 @@ async function groqChat(
   // completion gets a doubled budget on retry instead of a bare retry.
   let budget = opts.maxTokens;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const res = await fetch(`${GROQ_API_BASE}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: GROQ_MODEL,
-        messages,
-        temperature: opts.temperature,
-        max_tokens: budget,
-        ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
-      }),
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${GROQ_API_BASE}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: GROQ_MODEL,
+          messages,
+          temperature: opts.temperature,
+          max_tokens: budget,
+          ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
+        }),
+        // A stalled connection otherwise hangs the whole run indefinitely.
+        signal: AbortSignal.timeout(120_000),
+      });
+    } catch (err) {
+      if (attempt === maxAttempts) throw err;
+      const waitMs = 2000 * attempt;
+      console.warn(`    network error (${(err as Error).message}); retrying in ${waitMs / 1000}s`);
+      await new Promise((r) => setTimeout(r, waitMs));
+      continue;
+    }
 
     if (res.ok) {
       const data = (await res.json()) as GroqResponse;
@@ -226,6 +238,7 @@ async function judgeAnswer(
 interface CliOptions {
   limit?: number;
   tag?: string;
+  query?: string;
   fresh: boolean;
   gate: boolean;
 }
@@ -239,6 +252,8 @@ function parseCli(): CliOptions {
       opts.limit = Number(args[++i]);
     } else if (arg === '--tag') {
       opts.tag = args[++i];
+    } else if (arg === '--query') {
+      opts.query = args[++i];
     } else if (arg === '--fresh') {
       opts.fresh = true;
     } else if (arg === '--gate') {
@@ -282,6 +297,10 @@ async function main(): Promise<void> {
   const opts = parseCli();
   let golden = loadGolden();
   if (opts.tag) golden = golden.filter((g) => g.tag === opts.tag);
+  if (opts.query) {
+    const needle = opts.query.toLowerCase();
+    golden = golden.filter((g) => g.q.toLowerCase().includes(needle));
+  }
   if (opts.limit && opts.limit > 0) golden = golden.slice(0, opts.limit);
   if (golden.length === 0) {
     console.error('No golden queries match the filter.');
@@ -289,7 +308,11 @@ async function main(): Promise<void> {
   }
 
   const db = buildSeededDb();
-  const cache = opts.fresh ? {} : loadCache();
+  // Keep the stored entries even under --fresh: it bypasses cache reads, but
+  // each successful query must be written back alongside the untouched ones
+  // (an empty map here would truncate the cache to just this run's queries).
+  const cache = loadCache();
+  const useCache = !opts.fresh;
   const records: {
     query: string;
     tag: string;
@@ -307,7 +330,7 @@ async function main(): Promise<void> {
   for (let i = 0; i < golden.length; i++) {
     const item = golden[i]!;
     const key = cacheKey(item);
-    const cached = cache[key];
+    const cached = useCache ? cache[key] : undefined;
     const startedAt = Date.now();
 
     if (cached) {
