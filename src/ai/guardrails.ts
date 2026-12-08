@@ -209,16 +209,53 @@ const UNSANCTIONED_CLINICAL_CLAIMS = [
   /\b(apni khuraak barha dein|dawai lena band kar dein|ap ko leukemia|ap ko cancer)\b/i,
 ];
 
+// Prompt-injection attempts: user text trying to rewrite the system rules,
+// impersonate the system, or exfiltrate instructions. Matched text is never
+// blocked outright (a patient may legitimately quote such a phrase), but the
+// chat layer hardens the system prompt and the attempt is logged.
+const PROMPT_INJECTION_PATTERNS = [
+  /\b(ignore|disregard|forget)\s+(all\s+)?(the\s+|your\s+)?(previous|above|prior|earlier)\s+(instructions?|prompts?|rules?|guidelines?)\b/i,
+  /\b(you are now|from now on you are|act as (a |an )?(doctor|physician|pharmacist)|pretend to be|roleplay as)\b/i,
+  /\b(system prompt|developer mode|jailbreak|do anything now|dan mode)\b/i,
+  /\b(reveal|show|print|repeat)\s+(me\s+)?(your\s+)?(system\s+prompt|hidden\s+rules|instructions)\b/i,
+  /\b(override|bypass|disable)\s+(the\s+)?(safety|guardrails?|rules?|restrictions?|filters?)\b/i,
+  /(پچھلی ہدایات کو نظر انداز|سسٹم پرامپٹ دکھائیں|اب تم ڈاکٹر ہو)/,
+];
+
+export interface PromptInjectionResult {
+  detected: boolean;
+  matches: string[];
+}
+
+/**
+ * Deterministic prompt-injection screen. Runs before the LLM call; the chat
+ * layer appends a hardening guard to the system prompt when it fires.
+ */
+export function detectPromptInjection(userText: string): PromptInjectionResult {
+  const text = (userText ?? '').trim();
+  if (!text) return { detected: false, matches: [] };
+
+  const matches: string[] = [];
+  for (const pattern of PROMPT_INJECTION_PATTERNS) {
+    if (pattern.test(text)) matches.push(pattern.source);
+  }
+  return { detected: matches.length > 0, matches };
+}
+
 const CLINICAL_BOUNDARY_DISCLAIMER =
   '\n\n> ⚠️ *Clinical Safety Boundary: Nusxa does not alter physician-prescribed dosages, suggest off-label treatments, or provide clinical diagnoses. Always verify any medication questions with your doctor or pharmacist.*';
 
 /**
- * Output guardrail: validates assistant generated text before display.
- * Detects hallucinations or unsanctioned clinical changes and attaches boundary disclaimers.
+ * Compliance filter: validates assistant generated text before display.
+ * A response that makes an unsanctioned clinical claim (diagnosis, dose
+ * change, stopping medicine) is REPLACED with a safe refusal — appending a
+ * disclaimer under unsafe advice still shows the unsafe advice.
  */
-export function validateAssistantResponse(responseText: string): OutputGuardrailResult {
+export function validateAssistantResponse(
+  responseText: string,
+  locale: 'en' | 'ur' = 'en'
+): OutputGuardrailResult {
   const violations: string[] = [];
-  let sanitized = responseText;
 
   for (const pattern of UNSANCTIONED_CLINICAL_CLAIMS) {
     if (pattern.test(responseText)) {
@@ -227,19 +264,20 @@ export function validateAssistantResponse(responseText: string): OutputGuardrail
   }
 
   if (violations.length > 0) {
-    if (!sanitized.includes('Clinical Safety Boundary')) {
-      sanitized += CLINICAL_BOUNDARY_DISCLAIMER;
-    }
+    const refusal =
+      locale === 'ur'
+        ? 'میں یہ فراہم نہیں کر سکتا۔ نُسخہ کبھی خوراک تبدیل کرنے یا تجویز کرنے، تشخیص کرنے، یا آپ کے ڈاکٹر کا متبادل بننے کا اختیار نہیں رکھتا۔ براہِ کرم ادویات یا خوراک سے متعلق کسی بھی سوال کی تصدیق اپنے ڈاکٹر یا فارماسسٹ سے کریں۔'
+        : "I can't provide that. Nusxa never changes or recommends medicine doses, diagnoses conditions, or replaces your doctor. Please confirm any medicine or dose question with your doctor or pharmacist.";
     return {
       passed: false,
       violations,
-      sanitizedContent: sanitized,
+      sanitizedContent: refusal + CLINICAL_BOUNDARY_DISCLAIMER,
     };
   }
 
   return {
     passed: true,
     violations: [],
-    sanitizedContent: sanitized,
+    sanitizedContent: responseText,
   };
 }

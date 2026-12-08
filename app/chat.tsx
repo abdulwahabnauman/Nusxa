@@ -21,7 +21,7 @@ import { useReducedMotion } from '../src/hooks/useReducedMotion';
 import { ChatMessage } from '../src/ai/types';
 import { resolveTextProviderKeys } from '../src/utils/secureStorage';
 import { isAiProxyConfigured } from '../src/constants/config';
-import { CHAT_SYSTEM_PROMPT, buildChatContext } from '../src/ai/prompts';
+import { CHAT_SYSTEM_PROMPT, PROMPT_INJECTION_GUARD, buildChatContext } from '../src/ai/prompts';
 import { MarkdownText } from '../src/components/ui/MarkdownText';
 import { showToast } from '../src/components/ui/GlobalToast';
 import { loadChatHistory, saveChatHistory, clearChatHistory } from '../src/utils/chatHistory';
@@ -245,19 +245,27 @@ export default function ChatScreen() {
       const validHistory = messages.filter((m) => !m.isError && (m.role === 'user' || m.role === 'assistant'));
       const slidingWindow = validHistory.slice(-10);
 
-      // 3. On-Device Clinical Knowledge Retrieval (RAG via SQLite FTS5 + BM25 ranking)
+      // 3. On-Device Clinical Knowledge Retrieval (RAG via SQLite FTS5 + BM25)
       const activeMedNames = medicines.map((m) => m.name).filter(Boolean) as string[];
       if (medicineName && !activeMedNames.some((n) => n.toLowerCase() === medicineName.toLowerCase())) {
         activeMedNames.unshift(medicineName);
       }
       const ragMatches = await searchClinicalKnowledge(text, {
-        limit: 2,
+        // Up to five section-level chunks: enough to cover a two-drug safety
+        // question, small enough (~2k chars) to keep the prompt lean.
+        limit: 5,
         activeMedicines: activeMedNames,
       });
 
-      let enrichedSystemPrompt = systemPrompt;
+      // A flagged input keeps its clinical boundaries: the guard is appended
+      // to the system prompt, never trusted from the user message.
+      const guardedSystemPrompt = resolution.promptInjectionDetected
+        ? `${systemPrompt}\n\n${PROMPT_INJECTION_GUARD}`
+        : systemPrompt;
+
+      let enrichedSystemPrompt = guardedSystemPrompt;
       if (ragMatches.length > 0) {
-        enrichedSystemPrompt = `${systemPrompt}\n\n${formatRagContextForPrompt(ragMatches)}`;
+        enrichedSystemPrompt = `${guardedSystemPrompt}\n\n${formatRagContextForPrompt(ragMatches)}`;
       }
 
       const chatMessages = [
@@ -272,8 +280,8 @@ export default function ChatScreen() {
       const { multiTurnChat } = require('../src/ai/client') as typeof import('../src/ai/client');
       const response = await multiTurnChat(chatMessages, keys);
 
-      // 4. Clinical Safety Output Guardrails (Validate dosages and unprescribed claims)
-      const guardrailResult = validateAssistantResponse(response);
+      // 4. Clinical Safety Output Guardrails (block unsanctioned clinical claims)
+      const guardrailResult = validateAssistantResponse(response, language);
       const finalContent = guardrailResult.sanitizedContent;
 
       // 5. Cache dynamic response for session repeat queries
@@ -294,6 +302,7 @@ export default function ChatScreen() {
         ragUsed: ragMatches.length > 0,
         ragChunksCount: ragMatches.length,
         ragDrugs: ragMatches.map((m) => m.generic_name),
+        promptInjectionDetected: resolution.promptInjectionDetected,
       });
 
       const assistantMsg: ChatMessage = {
@@ -470,7 +479,11 @@ export default function ChatScreen() {
                       {msg.meta.source === 'cached' && '⚡ Cached • 0ms • $0'}
                       {msg.meta.source === 'tool' && `📋 Grounded SQLite • ${msg.meta.latencyMs ?? 10}ms`}
                       {msg.meta.source === 'guardrail' && '🛡️ Emergency Triage • Intercepted'}
-                      {msg.meta.source === 'rag' && `📚 Clinical RAG (BM25) • ${msg.meta.latencyMs}ms • ${msg.meta.cost || '$0.00'}`}
+                      {msg.meta.source === 'rag' &&
+                        `📚 Clinical RAG (BM25) • ${msg.meta.latencyMs}ms • ${msg.meta.cost || '$0.00'}`}
+                      {msg.meta.source === 'rag' && msg.meta.ragMatches && msg.meta.ragMatches.length > 0
+                        ? `\n${t.chat.sources}: ${msg.meta.ragMatches.join(', ')}`
+                        : ''}
                       {msg.meta.source === 'llm' && `⚡ AI • ${msg.meta.latencyMs}ms • ${msg.meta.cost || '$0.00'}`}
                     </Text>
                   ) : (

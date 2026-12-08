@@ -20,6 +20,8 @@ export interface TelemetryEvent {
   ragUsed?: boolean;
   ragChunksCount?: number;
   ragDrugs?: string[];
+  /** Input attempted to override/expose the system rules */
+  promptInjectionDetected?: boolean;
 }
 
 export interface TelemetrySummary {
@@ -34,6 +36,7 @@ export interface TelemetrySummary {
   totalTokensEstimated: number;
   totalCostSavedCents: number;
   ragRetrievals: number;
+  promptInjectionAttempts: number;
 }
 
 const MAX_RING_BUFFER = 100;
@@ -50,6 +53,7 @@ let sessionStats = {
   totalTokens: 0,
   costSavedCents: 0,
   ragRetrievals: 0,
+  promptInjectionAttempts: 0,
 };
 
 /**
@@ -99,6 +103,10 @@ export function logChatEvent(event: Omit<TelemetryEvent, 'id' | 'timestamp'>): T
     sessionStats.ragRetrievals++;
   }
 
+  if (fullEvent.promptInjectionDetected) {
+    sessionStats.promptInjectionAttempts++;
+  }
+
   return fullEvent;
 }
 
@@ -129,6 +137,7 @@ export function getChatTelemetrySummary(): TelemetrySummary {
     totalTokensEstimated: sessionStats.totalTokens,
     totalCostSavedCents: Number(sessionStats.costSavedCents.toFixed(2)),
     ragRetrievals: sessionStats.ragRetrievals,
+    promptInjectionAttempts: sessionStats.promptInjectionAttempts,
   };
 }
 
@@ -155,5 +164,6 @@ export function clearTelemetry(): void {
     totalTokens: 0,
     costSavedCents: 0,
     ragRetrievals: 0,
+    promptInjectionAttempts: 0,
   };
 }

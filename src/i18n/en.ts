@@ -598,6 +598,7 @@ export const en = {
     welcome: "Hi! I'm your Nusxa companion. Ask me anything about your medicines, schedules, or prescriptions.",
     disclaimer: 'I provide general information, not medical advice.',
     contextBanner: 'Asking about: {name}',
+    sources: 'Sources',
     copiedToast: 'Copied to clipboard',
     copyMessage: 'Copy message',
     clearTitle: 'Clear conversation?',

@@ -578,6 +578,7 @@ export const ur: TranslationKeys = {
     welcome: 'السلام علیکم! میں آپ کا نسخہ ساتھی ہوں۔ اپنی دواؤں، اوقات یا پرچی کے بارے میں کچھ بھی پوچھیں۔',
     disclaimer: 'میں عمومی معلومات فراہم کرتا ہوں، طبی مشورہ نہیں۔',
     contextBanner: 'موضوع: {name}',
+    sources: 'حوالہ جات',
     copiedToast: 'کاپی ہو گیا',
     copyMessage: 'پیغام کاپی کریں',
     clearTitle: 'گفتگو صاف کریں؟',

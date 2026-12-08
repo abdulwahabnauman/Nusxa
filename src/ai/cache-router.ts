@@ -11,7 +11,7 @@
  *    - LLM: Complex multi-turn clinical chat (network model)
  */
 
-import { checkEmergencyTriage } from './guardrails';
+import { checkEmergencyTriage, detectPromptInjection } from './guardrails';
 import { matchToolForQuery, executeTool } from './tools';
 
 export type RouteType = 'emergency' | 'cache' | 'local_tool' | 'llm';
@@ -22,6 +22,8 @@ export interface RouteResolution {
   toolName?: string;
   cacheKey?: string;
   source: 'guardrail' | 'cache' | 'local_database' | 'llm';
+  /** The input tried to override or expose the system rules (PI detection). */
+  promptInjectionDetected?: boolean;
 }
 
 /** In-memory LRU response cache with TTL */
@@ -129,6 +131,10 @@ export async function routeChatQuery(
     };
   }
 
+  // 1b. Prompt-injection screen: never blocks a legitimate clinical question,
+  // but flags the attempt so the chat layer hardens the system prompt.
+  const injection = detectPromptInjection(rawText);
+
   // 2. Exact match in static conversational cache (Priority 2)
   const staticHit = STATIC_INTENT_RESPONSES[normalized];
   if (staticHit) {
@@ -176,6 +182,7 @@ export async function routeChatQuery(
     route: 'llm',
     cacheKey: normalized,
     source: 'llm',
+    promptInjectionDetected: injection.detected || undefined,
   };
 }
 
