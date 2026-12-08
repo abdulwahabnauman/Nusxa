@@ -12,8 +12,11 @@ import {
   CREATE_DRUG_MONOGRAPHS_TABLE,
   CREATE_DRUG_MONOGRAPHS_FTS_TABLE,
   CREATE_DRUG_MONOGRAPHS_TRIGGERS,
+  CREATE_DRUG_MONOGRAPH_CHUNKS_TABLE,
+  CREATE_DRUG_MONOGRAPH_CHUNKS_FTS_TABLE,
 } from './schema';
 import { DRUG_MONOGRAPHS } from './schemas/drugMonographs';
+import { buildMonographChunks } from './schemas/monographChunks';
 import {
   EDUCATION_SCHEMA,
   SAMPLE_CATEGORIES,
@@ -542,6 +545,51 @@ const migration_v21: Migration = {
   },
 };
 
+/**
+ * Version 22: Section-level retrieval chunks.
+ * Splits every monograph into its six clinical sections so retrieval can
+ * return the matching section instead of the whole document, and so the
+ * reranker can prefer the section that fits the question's intent.
+ * Seed-only data: the index is rebuilt once, right here.
+ */
+const migration_v22: Migration = {
+  version: 22,
+  up: async (db) => {
+    await db.execAsync(CREATE_DRUG_MONOGRAPH_CHUNKS_TABLE);
+
+    const chunks = buildMonographChunks(DRUG_MONOGRAPHS);
+    for (const chunk of chunks) {
+      await db.runAsync(
+        `INSERT OR REPLACE INTO drug_monograph_chunks
+         (id, monograph_id, generic_name, brand_names, drug_class, section, content)
+         VALUES (?, ?, ?, ?, ?, ?, ?);`,
+        [
+          chunk.id,
+          chunk.monograph_id,
+          chunk.generic_name,
+          chunk.brand_names,
+          chunk.drug_class,
+          chunk.section,
+          chunk.content,
+        ],
+      );
+    }
+
+    try {
+      await db.execAsync(CREATE_DRUG_MONOGRAPH_CHUNKS_FTS_TABLE);
+      await db.execAsync(
+        `INSERT INTO drug_monograph_chunks_fts(drug_monograph_chunks_fts) VALUES('rebuild');`
+      );
+    } catch (err) {
+      // FTS5 unavailable on this host — retrieval falls back to LIKE on the
+      // chunk table, which still exists.
+      console.warn('[DB] Chunk FTS5 initialization skipped:', err);
+    }
+
+    await db.runAsync('UPDATE schema_version SET version = 22;');
+  },
+};
+
 export const MIGRATIONS: Migration[] = [
   migration_v1,
   migration_v2,
@@ -564,6 +612,7 @@ export const MIGRATIONS: Migration[] = [
   migration_v19,
   migration_v20,
   migration_v21,
+  migration_v22,
 ];
 
 /** Run pending migrations */

@@ -5,7 +5,7 @@
  * updates the stored `schema_version` row to its own version, so after all
  * migrations run the stored value always equals this constant.
  */
-export const CURRENT_SCHEMA_VERSION = 21;
+export const CURRENT_SCHEMA_VERSION = 22;
 
 export const CREATE_PROFILE_TABLE = `
 CREATE TABLE IF NOT EXISTS profile (
@@ -191,3 +191,34 @@ export const CREATE_DRUG_MONOGRAPHS_TRIGGERS = [
      VALUES (new.rowid, new.generic_name, new.brand_names, new.drug_class, new.content);
    END;`,
 ];
+
+/**
+ * Section-level chunks of the monographs (v22). Retrieval and reranking work
+ * on these rows: a food question should return the food section, not the
+ * whole document. Seed-only data — written once by the v22 migration, which
+ * rebuilds the FTS index immediately after, so no sync triggers are needed.
+ */
+export const CREATE_DRUG_MONOGRAPH_CHUNKS_TABLE = `
+CREATE TABLE IF NOT EXISTS drug_monograph_chunks (
+  id TEXT PRIMARY KEY,
+  monograph_id TEXT NOT NULL,
+  generic_name TEXT NOT NULL,
+  brand_names TEXT NOT NULL,
+  drug_class TEXT NOT NULL,
+  section TEXT NOT NULL,
+  content TEXT NOT NULL
+);
+`;
+
+export const CREATE_DRUG_MONOGRAPH_CHUNKS_FTS_TABLE = `
+CREATE VIRTUAL TABLE IF NOT EXISTS drug_monograph_chunks_fts USING fts5(
+  generic_name,
+  brand_names,
+  drug_class,
+  section,
+  content,
+  content='drug_monograph_chunks',
+  content_rowid='rowid',
+  tokenize='unicode61 remove_diacritics 1'
+);
+`;
