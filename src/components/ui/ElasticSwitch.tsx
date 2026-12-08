@@ -19,7 +19,9 @@ type ElasticSwitchProps = {
 const WIDTH = 44;
 const HEIGHT = 24;
 const KNOB = 20;
-const INSET = 2;
+// 3px end padding, so the spring overshoot (~13%) is absorbed inside the pill
+// instead of poking the knob past the rounded track edge.
+const INSET = 3;
 const TRAVEL = WIDTH - KNOB - INSET * 2;
 const RTL = I18nManager.isRTL;
 
@@ -38,7 +40,7 @@ export function ElasticSwitch({
   const pressing = useSharedValue(0);
 
   useEffect(() => {
-    progress.value = withSpring(value ? 1 : 0, { stiffness: 620, damping: 20, mass: 0.7 });
+    progress.value = withSpring(value ? 1 : 0, { stiffness: 620, damping: 22, mass: 0.7 });
   }, [value, progress]);
 
   const trackStyle = useAnimatedStyle(() => ({
