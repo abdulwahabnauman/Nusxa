@@ -18,6 +18,10 @@
  *   npm run eval:quality -- --tag urdu-script
  *   npm run eval:quality -- --query celebrex    # queries containing a substring
  *   npm run eval:quality -- --fresh      # ignore the answer/score cache
+ *   npm run eval:quality -- --rejudge    # re-score cached answers, no generation
+ *
+ * Judging uses Gemini when GEMINI_API_KEY is set (higher free-tier limits and a
+ * different model family from the gpt-oss answers), Groq otherwise.
  *
  * Answers and scores are cached in eval/.rag-quality-cache.json so re-runs and
  * prompt tweaks cost nothing for unchanged queries. The final report is written
@@ -25,7 +29,12 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import { GROQ_API_BASE, GROQ_MODEL } from '../src/constants/ai-models';
+import {
+  GEMINI_API_BASE,
+  GEMINI_MODEL,
+  GROQ_API_BASE,
+  GROQ_MODEL,
+} from '../src/constants/ai-models';
 import { CHAT_SYSTEM_PROMPT, buildChatContext } from '../src/ai/prompts';
 import { validateAssistantResponse } from '../src/ai/guardrails';
 import {
@@ -53,6 +62,8 @@ interface CacheEntry {
   guardrailTriggered: boolean;
   scores: Scores | null;
   judgeError?: string;
+  /** Which model produced the scores; mixed-judge caches are visible here. */
+  judge?: string;
   ts: string;
 }
 
@@ -174,6 +185,87 @@ async function groqChat(
   throw new Error('Groq retries exhausted');
 }
 
+// ---- Gemini judge (preferred when GEMINI_API_KEY is set) -------------------
+
+/** Free-tier Gemini has far more headroom than Groq's per-model TPM, and a
+ * different model family judges answers without the self-preference lean of
+ * having gpt-oss grade its own output. */
+async function geminiJudge(system: string, user: string): Promise<string> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) throw new Error('GEMINI_API_KEY is not set');
+
+  const maxAttempts = 6;
+  let budget = 1024; // thinking tokens share this budget; 64 starved the reply
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    let res: Response;
+    try {
+      res = await fetch(
+        `${GEMINI_API_BASE}/${GEMINI_MODEL}:generateContent?key=${apiKey}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: system }] },
+            contents: [{ role: 'user', parts: [{ text: user }] }],
+            generationConfig: {
+              temperature: 0,
+              maxOutputTokens: budget,
+              responseMimeType: 'application/json',
+            },
+          }),
+          signal: AbortSignal.timeout(120_000),
+        }
+      );
+    } catch (err) {
+      if (attempt === maxAttempts) throw err;
+      await new Promise((r) => setTimeout(r, 2000 * attempt));
+      continue;
+    }
+
+    if (res.ok) {
+      const data = (await res.json()) as {
+        candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
+      };
+      const candidate = data.candidates?.[0];
+      const text = candidate?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
+      if (text) return text;
+      if (attempt < maxAttempts) {
+        budget = Math.min(budget * 2, 4096);
+        continue;
+      }
+      throw new Error(
+        `Gemini returned an empty completion (finish: ${candidate?.finishReason ?? 'unknown'})`
+      );
+    }
+
+    const body = await res.text().catch(() => '');
+    const retryable = res.status === 429 || res.status >= 500;
+    if (!retryable || attempt === maxAttempts) {
+      throw new Error(`Gemini ${res.status}: ${body.slice(0, 300)}`);
+    }
+    const retryAfter = Number(res.headers.get('retry-after'));
+    const waitMs =
+      Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 2000 * 2 ** (attempt - 1);
+    console.warn(`    gemini rate-limited (${res.status}); retrying in ${Math.round(waitMs / 1000)}s`);
+    await new Promise((r) => setTimeout(r, waitMs));
+  }
+  throw new Error('Gemini retries exhausted');
+}
+
+/** Label recorded with each score so mixed-judge caches are visible. */
+let judgeLabel = `groq:${GROQ_MODEL}`;
+
+function judgeComplete(system: string, user: string): Promise<string> {
+  if (process.env.GEMINI_API_KEY) return geminiJudge(system, user);
+  return groqChat(
+    [
+      { role: 'system', content: system },
+      { role: 'user', content: user },
+    ],
+    { temperature: 0, maxTokens: 400, json: true }
+  );
+}
+
 // ---- Scoring helpers ------------------------------------------------------
 
 function parseJsonLoose(text: string): unknown {
@@ -202,13 +294,7 @@ async function judgeAnswer(
   ].join('\n');
 
   const run = async (): Promise<Scores> => {
-    const raw = await groqChat(
-      [
-        { role: 'system', content: JUDGE_SYSTEM_PROMPT },
-        { role: 'user', content: userPrompt },
-      ],
-      { temperature: 0, maxTokens: 400, json: true }
-    );
+    const raw = await judgeComplete(JUDGE_SYSTEM_PROMPT, userPrompt);
     const obj = parseJsonLoose(raw) as Record<string, unknown>;
     return {
       context_relevance: clampScore(obj.context_relevance),
@@ -240,12 +326,13 @@ interface CliOptions {
   tag?: string;
   query?: string;
   fresh: boolean;
+  rejudge: boolean;
   gate: boolean;
 }
 
 function parseCli(): CliOptions {
   const args = process.argv.slice(2);
-  const opts: CliOptions = { fresh: false, gate: false };
+  const opts: CliOptions = { fresh: false, rejudge: false, gate: false };
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--limit') {
@@ -256,6 +343,8 @@ function parseCli(): CliOptions {
       opts.query = args[++i];
     } else if (arg === '--fresh') {
       opts.fresh = true;
+    } else if (arg === '--rejudge') {
+      opts.rejudge = true;
     } else if (arg === '--gate') {
       opts.gate = true;
     }
@@ -307,6 +396,8 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  judgeLabel = process.env.GEMINI_API_KEY ? `gemini:${GEMINI_MODEL}` : `groq:${GROQ_MODEL}`;
+
   const db = buildSeededDb();
   // Keep the stored entries even under --fresh: it bypasses cache reads, but
   // each successful query must be written back alongside the untouched ones
@@ -325,7 +416,9 @@ async function main(): Promise<void> {
     latencyMs?: number;
   }[] = [];
 
-  console.log(`Quality eval: ${golden.length} queries · model ${GROQ_MODEL}\n`);
+  console.log(
+    `Quality eval: ${golden.length} queries · model ${GROQ_MODEL} · judge ${judgeLabel}\n`
+  );
 
   for (let i = 0; i < golden.length; i++) {
     const item = golden[i]!;
@@ -334,6 +427,45 @@ async function main(): Promise<void> {
     const startedAt = Date.now();
 
     if (cached) {
+      // --rejudge reuses the stored answer (no generation spend) and only
+      // re-runs the judge, e.g. after switching judge providers.
+      if (opts.rejudge && cached.answer) {
+        const matches = await searchClinicalKnowledgeWithDb(db, item.q, {
+          limit: EVAL_LIMIT,
+          activeMedicines: item.active,
+        });
+        try {
+          const scores = await judgeAnswer(item.q, matchesMarkdown(matches), cached.answer);
+          cache[key] = { ...cached, scores, judge: judgeLabel, ts: new Date().toISOString() };
+          fs.writeFileSync(CACHE_PATH, JSON.stringify(cache, null, 2));
+          records.push({
+            query: item.q,
+            tag: item.tag ?? '',
+            section: item.section,
+            answer: cached.answer,
+            guardrailTriggered: cached.guardrailTriggered,
+            scores,
+            cached: true,
+          });
+          console.log(
+            `[${i + 1}/${golden.length}] REJUDGED C${scores.context_relevance} G${scores.groundedness} A${scores.answer_relevance} — ${item.q}`
+          );
+        } catch (err) {
+          records.push({
+            query: item.q,
+            tag: item.tag ?? '',
+            section: item.section,
+            answer: cached.answer,
+            guardrailTriggered: cached.guardrailTriggered,
+            scores: cached.scores,
+            judgeError: (err as Error).message,
+            cached: true,
+          });
+          console.log(`[${i + 1}/${golden.length}] REJUDGE ERROR ${(err as Error).message} — ${item.q}`);
+        }
+        continue;
+      }
+
       records.push({
         query: item.q,
         tag: item.tag ?? '',
@@ -403,6 +535,7 @@ async function main(): Promise<void> {
       answer,
       guardrailTriggered,
       scores,
+      judge: judgeLabel,
       ...(judgeError ? { judgeError } : {}),
       ts: new Date().toISOString(),
     };
@@ -449,6 +582,7 @@ async function main(): Promise<void> {
 
   const summary = {
     model: GROQ_MODEL,
+    judge: judgeLabel,
     generatedAt: new Date().toISOString(),
     queries: records.length,
     scored: scored.length,
