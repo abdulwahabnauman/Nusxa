@@ -59,10 +59,23 @@
 >   the system prompt, never blocks a legitimate clinical question), and an
 >   output compliance gate that replaces — not merely annotates — responses
 >   making unsanctioned claims (diagnosis, dose change, stopping medicine).
->   Chat replies now cite their RAG sources under the message.
-> - **Still open:** groundedness/answer-quality eval (LLM-as-judge), real-device
->   retrieval latency benchmark, broader real-world query coverage in the
->   golden set, and the i18n/encryption/large-screen items above.
+>   The gate's diagnosis pattern was narrowed after the quality eval caught a
+>   false positive: a bare "you have" also matched "if you have any questions"
+>   and replaced safe answers with the refusal. Chat replies now cite their RAG
+>   sources under the message.
+> - **Answer quality, measured:** `npm run eval:quality` (new, manual — needs
+>   `GROQ_API_KEY`, not in CI) runs the real path — retrieve, generate with the
+>   app's prompt/model, apply the compliance gate — then scores every answer
+>   1–5 on the RAG triad with an LLM judge. Baseline 2026-12-08, 50/50 queries:
+>   context relevance 4.68 (84% ≥ 4), groundedness 4.90 (96% ≥ 4), answer
+>   relevance 4.98 (100% ≥ 4), zero guardrail replacements. Every sub-4 result
+>   traces to a tangential retrieved section, not a generation or safety
+>   failure. Jest is now 24 suites / 271 tests.
+> - **Still open:** real-device retrieval latency benchmark, section-selection
+>   improvements for the weakest quality-eval queries (`celebrex stomach`,
+>   `jardiance weight loss`, azithromycin/tea, diclofenac/kidney), broader
+>   real-world query coverage in the golden set, and the
+>   i18n/encryption/large-screen items above.
 
 ---
 

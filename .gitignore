@@ -38,3 +38,7 @@ android/
 
 # Generated launch video output
 Brag/
+
+# RAG quality eval artifacts (generated, contain API-derived content)
+eval/.rag-quality-cache.json
+eval/rag-quality-results.json

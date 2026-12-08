@@ -12,6 +12,7 @@
     "test": "jest",
     "eval": "tsx eval/run-eval.ts",
     "eval:rag": "tsx eval/rag-eval.ts",
+    "eval:quality": "tsx eval/rag-quality-eval.ts",
     "prebuild:android": "expo prebuild --platform android"
   },
   "dependencies": {

@@ -15,27 +15,9 @@
  *
  * Exits 1 when a metric falls below threshold, so CI gates retrieval quality.
  */
-import * as fs from 'fs';
-import * as path from 'path';
-import { DatabaseSync } from 'node:sqlite';
-import { DRUG_MONOGRAPHS } from '../src/db/schemas/drugMonographs';
-import { buildMonographChunks } from '../src/db/schemas/monographChunks';
-import {
-  CREATE_DRUG_MONOGRAPH_CHUNKS_FTS_TABLE,
-  CREATE_DRUG_MONOGRAPH_CHUNKS_TABLE,
-} from '../src/db/schema';
-import { searchClinicalKnowledgeWithDb, type ClinicalDbLike } from '../src/ai/rag';
+import { searchClinicalKnowledgeWithDb } from '../src/ai/rag';
+import { buildSeededDb, loadGolden, type GoldenQuery } from './rag-harness';
 
-interface GoldenQuery {
-  q: string;
-  expect: string[];
-  active?: string[];
-  tag?: string;
-  /** Section that should answer this query (checked within the top 3). */
-  section?: string;
-}
-
-const GOLDEN_PATH = path.join(__dirname, 'rag-golden.json');
 const K_VALUES = [1, 3, 5] as const;
 const EVAL_LIMIT = 5;
 
@@ -48,36 +30,6 @@ const THRESHOLDS = {
   urduHitAt1: 0.6,
   sectionAt3: 0.85,
 };
-
-function buildSeededDb(): ClinicalDbLike {
-  const db = new DatabaseSync(':memory:');
-  db.exec(CREATE_DRUG_MONOGRAPH_CHUNKS_TABLE);
-  db.exec(CREATE_DRUG_MONOGRAPH_CHUNKS_FTS_TABLE);
-
-  const insert = db.prepare(
-    `INSERT INTO drug_monograph_chunks
-       (id, monograph_id, generic_name, brand_names, drug_class, section, content)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  );
-  for (const chunk of buildMonographChunks(DRUG_MONOGRAPHS)) {
-    insert.run(
-      chunk.id,
-      chunk.monograph_id,
-      chunk.generic_name,
-      chunk.brand_names,
-      chunk.drug_class,
-      chunk.section,
-      chunk.content
-    );
-  }
-  db.exec(`INSERT INTO drug_monograph_chunks_fts(drug_monograph_chunks_fts) VALUES('rebuild')`);
-
-  return {
-    async getAllAsync<T = unknown>(sql: string, params: (string | number | null)[] = []): Promise<T[]> {
-      return db.prepare(sql).all(...params) as T[];
-    },
-  };
-}
 
 function isRelevant(genericName: string, expected: string[]): boolean {
   const name = genericName.toLowerCase();
@@ -92,7 +44,7 @@ function median(values: number[]): number {
 }
 
 async function main(): Promise<void> {
-  const golden: GoldenQuery[] = JSON.parse(fs.readFileSync(GOLDEN_PATH, 'utf8'));
+  const golden: GoldenQuery[] = loadGolden();
   const db = buildSeededDb();
 
   const hits: Record<number, number> = { 1: 0, 3: 0, 5: 0 };

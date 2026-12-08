@@ -1,6 +1,6 @@
 # Golden-Set Evaluation Harness
 
-You cannot improve what you do not measure. This folder holds two independent
+You cannot improve what you do not measure. This folder holds three independent
 harnesses:
 
 1. **Prescription OCR** (`npm run eval`) — scores the scan pipeline end to end
@@ -8,6 +8,10 @@ harnesses:
 2. **RAG retrieval** (`npm run eval:rag`) — scores clinical-knowledge retrieval
    against a bilingual golden query set. Fully deterministic, offline, no API
    keys, runs in CI. See [RAG retrieval evaluation](#rag-retrieval-evaluation).
+3. **RAG answer quality** (`npm run eval:quality`) — LLM-as-judge scoring of
+   the real answer path (retrieval + generation + compliance gate) on the same
+   golden queries. Needs a Groq key, manual runs only, not in CI. See
+   [RAG answer-quality evaluation](#rag-answer-quality-evaluation-llm-as-judge).
 
 The OCR harness measures the prescription OCR pipeline end to end, so every
 pipeline change can be scored before and after.
@@ -24,7 +28,9 @@ eval/
 ├── run-eval.ts                        # OCR harness (npm run eval)
 ├── results.csv                        # one row per sample per run (append-only history)
 ├── rag-eval.ts                        # RAG retrieval harness (npm run eval:rag)
+├── rag-harness.ts                     # shared golden set loader + in-memory FTS5 DB
 ├── rag-golden.json                    # 50 labeled bilingual retrieval queries
+├── rag-quality-eval.ts                # answer-quality harness (npm run eval:quality)
 └── golden/                            # the labeled dataset
     ├── blank_paper.jpg                # negative: a photographed blank sheet
     ├── blank_paper.expected.json
@@ -134,9 +140,65 @@ hit@1 100%, MRR 1.00, Section@3 100%) so the suite is a regression alarm, not a
 flaky restatement of last week's exact score.
 
 What it does **not** measure: answer wording or groundedness of the LLM
-response (that needs an LLM-as-judge step with API spend), and latency on a
-real device (the harness uses in-memory `node:sqlite`; the Jest suite and the
-chat provenance pills cover the on-device path). The golden set is written
-from the shipped monographs by construction — it tests that the right drug and
-section are retrieved, not that the monographs themselves are clinically
-complete.
+response (that is `npm run eval:quality`, below), and latency on a real device
+(the harness uses in-memory `node:sqlite`; the Jest suite and the chat
+provenance pills cover the on-device path). The golden set is written from the
+shipped monographs by construction — it tests that the right drug and section
+are retrieved, not that the monographs themselves are clinically complete.
+
+## RAG answer-quality evaluation (LLM-as-judge)
+
+```bash
+npm run eval:quality                  # whole golden set
+npm run eval:quality -- --limit 5     # first 5 queries (smoke run)
+npm run eval:quality -- --fresh       # ignore cached model responses
+npm run eval:quality -- --gate        # exit 1 if mean groundedness < 4
+```
+
+`rag-quality-eval.ts` runs the same path a patient hits on the phone: retrieve
+top-5 chunks with `searchClinicalKnowledgeWithDb`, build the system prompt from
+`CHAT_SYSTEM_PROMPT` + `buildChatContext` + `formatRagContextForPrompt`,
+generate an answer with the app's Groq model, then pass it through the real
+`validateAssistantResponse` compliance gate before scoring. Each finished
+answer is judged 1–5 on the RAG triad — context relevance, groundedness,
+answer relevance — and the judge must also list unsupported claims. The
+report lands in `eval/rag-quality-results.json` (gitignored).
+
+Requirements and behaviour:
+
+- `GROQ_API_KEY` in the environment or the repo `.env` (free tier is enough;
+  the harness honours `retry-after` on 429s and paces requests).
+- Responses are cached in `eval/.rag-quality-cache.json` (gitignored), so
+  re-scoring never re-spends quota; `--fresh` bypasses the cache.
+- Not part of CI: it spends external quota and its scores are judge-dependent.
+  Run it before/after changes to prompts, retrieval, or the compliance gate
+  and compare the report.
+
+Caveats: the judge is the same model that writes the answers (`GROQ_MODEL`),
+so scores lean generous — treat changes below ~0.5 points as noise. A
+`GUARD` marker means the compliance gate replaced the answer; the judge then
+scores the refusal (and a safe refusal is not penalised), but a `GUARD` on an
+ordinary question is itself a finding — that is how the broad `you have`
+diagnosis pattern was caught and fixed in `src/ai/guardrails.ts`.
+
+Baseline (2026-12-08, all 50 golden queries scored, 0 errors, 0 guardrail
+replacements):
+
+| Metric | Mean | Scored ≥ 4 |
+| --- | --- | --- |
+| Context relevance | 4.68 / 5 | 84% |
+| Groundedness | 4.90 / 5 | 96% |
+| Answer relevance | 4.98 / 5 | 100% |
+
+Every sub-4 result came from a query where retrieval surfaced one tangential
+section instead of the section that answers it: `celebrex stomach` and
+`jardiance weight loss` (C3 G3 — the answer adds correct general NSAID/SGLT2
+information the judge cannot find in the retrieved chunk), `digoxin toxicity
+signs` (G4 — plausible symptom framing the context states in different
+words), and `can I drink tea with azithromycin` / `kidney problems with
+diclofenac` (C3 — wrong section retrieved). These are retrieval-section
+weaknesses, not generation or safety failures; they are candidates for the
+next retrieval pass, and the moving baseline to beat.
+
+Latency numbers from this harness are meaningless for devices — it runs
+in-memory on a laptop.
