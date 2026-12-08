@@ -11,6 +11,7 @@
     "lint": "expo lint",
     "test": "jest",
     "eval": "tsx eval/run-eval.ts",
+    "eval:rag": "tsx eval/rag-eval.ts",
     "prebuild:android": "expo prebuild --platform android"
   },
   "dependencies": {

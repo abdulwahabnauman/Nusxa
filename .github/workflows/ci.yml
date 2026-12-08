@@ -20,3 +20,6 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm run lint
       - run: npm test -- --ci --maxWorkers=2
+      # Deterministic, offline retrieval-quality gate (real FTS5 + BM25 on
+      # node:sqlite — no API keys). Fails the build if RAG hit-rates regress.
+      - run: npm run eval:rag
