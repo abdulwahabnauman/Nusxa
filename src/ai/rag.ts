@@ -164,7 +164,7 @@ function isEnglishTopicWord(synonym: string): boolean {
 const INTENT_KEYWORDS: { intent: Exclude<QueryIntent, null>; words: string[] }[] = [
   {
     intent: 'food',
-    words: ['milk', 'dairy', 'yogurt', 'yoghurt', 'cheese', 'calcium', 'food', 'meal', 'meals', 'eating', 'stomach', 'alcohol', 'wine', 'beer', 'drinking', 'khana', 'nashta', 'bhojan', 'doodh', 'dahi', 'sharab', 'کھانا', 'کھانے', 'دودھ', 'دہی', 'ناشتہ', 'شراب'],
+    words: ['milk', 'dairy', 'yogurt', 'yoghurt', 'cheese', 'calcium', 'food', 'meal', 'meals', 'eating', 'tea', 'chai', 'coffee', 'juice', 'alcohol', 'wine', 'beer', 'drinking', 'khana', 'nashta', 'bhojan', 'doodh', 'dahi', 'sharab', 'کھانا', 'کھانے', 'دودھ', 'دہی', 'ناشتہ', 'شراب'],
   },
   {
     intent: 'timing',
@@ -181,7 +181,7 @@ const INTENT_KEYWORDS: { intent: Exclude<QueryIntent, null>; words: string[] }[]
       // symptoms patients actually ask about
       'pain', 'swelling', 'edema', 'oedema', 'cough', 'drowsiness', 'drowsy', 'sleepy', 'sedation', 'toxicity',
       'bleeding', 'bruising', 'hair loss', 'tremor', 'itching', 'itch', 'fever', 'sweating', 'diarrhea', 'diarrhoea',
-      'constipation', 'weight gain', 'dard', 'khujli', 'سوجن', 'کھانسی', 'درد', 'ضمنی اثرات', 'مضر اثرات', 'الٹی', 'چکر',
+      'constipation', 'weight gain', 'weight loss', 'stomach', 'dard', 'khujli', 'سوجن', 'کھانسی', 'درد', 'ضمنی اثرات', 'مضر اثرات', 'الٹی', 'چکر',
     ],
   },
   {
@@ -580,10 +580,29 @@ function rerankChunks(
     }
   }
 
-  return Array.from(bestByMonograph.values())
-    .sort((a, b) => (b.score - a.score) || (a.order - b.order))
-    .slice(0, limit)
-    .map(({ row, score }) => ({
+  const ranked = Array.from(bestByMonograph.values()).sort(
+    (a, b) => (b.score - a.score) || (a.order - b.order)
+  );
+
+  // A single-drug question ("celebrex stomach") had only one monograph to
+  // dedupe to, so the model got one chunk and filled the rest from general
+  // knowledge. After all drugs get their best chunk, top up with the next
+  // chunks of the same drugs, one per section — multi-drug questions still
+  // keep every distinct drug first.
+  if (ranked.length < limit) {
+    const used = new Set(ranked.map((e) => e.row.id));
+    const seenSection = new Set(ranked.map((e) => `${e.row.monograph_id}|${e.row.section}`));
+    const extras = scored
+      .filter((e) => !used.has(e.row.id) && !seenSection.has(`${e.row.monograph_id}|${e.row.section}`))
+      .sort((a, b) => (b.score - a.score) || (a.order - b.order));
+    for (const extra of extras) {
+      if (ranked.length >= limit) break;
+      ranked.push(extra);
+      seenSection.add(`${extra.row.monograph_id}|${extra.row.section}`);
+    }
+  }
+
+  return ranked.slice(0, limit).map(({ row, score }) => ({
       id: row.monograph_id,
       generic_name: row.generic_name,
       brand_names: row.brand_names,

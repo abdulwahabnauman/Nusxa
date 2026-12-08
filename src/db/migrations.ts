@@ -552,41 +552,57 @@ const migration_v21: Migration = {
  * reranker can prefer the section that fits the question's intent.
  * Seed-only data: the index is rebuilt once, right here.
  */
+async function seedMonographChunks(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync(CREATE_DRUG_MONOGRAPH_CHUNKS_TABLE);
+
+  const chunks = buildMonographChunks(DRUG_MONOGRAPHS);
+  for (const chunk of chunks) {
+    await db.runAsync(
+      `INSERT OR REPLACE INTO drug_monograph_chunks
+       (id, monograph_id, generic_name, brand_names, drug_class, section, content)
+       VALUES (?, ?, ?, ?, ?, ?, ?);`,
+      [
+        chunk.id,
+        chunk.monograph_id,
+        chunk.generic_name,
+        chunk.brand_names,
+        chunk.drug_class,
+        chunk.section,
+        chunk.content,
+      ],
+    );
+  }
+
+  try {
+    await db.execAsync(CREATE_DRUG_MONOGRAPH_CHUNKS_FTS_TABLE);
+    await db.execAsync(
+      `INSERT INTO drug_monograph_chunks_fts(drug_monograph_chunks_fts) VALUES('rebuild');`
+    );
+  } catch (err) {
+    // FTS5 unavailable on this host — retrieval falls back to LIKE on the
+    // chunk table, which still exists.
+    console.warn('[DB] Chunk FTS5 initialization skipped:', err);
+  }
+}
+
 const migration_v22: Migration = {
   version: 22,
   up: async (db) => {
-    await db.execAsync(CREATE_DRUG_MONOGRAPH_CHUNKS_TABLE);
-
-    const chunks = buildMonographChunks(DRUG_MONOGRAPHS);
-    for (const chunk of chunks) {
-      await db.runAsync(
-        `INSERT OR REPLACE INTO drug_monograph_chunks
-         (id, monograph_id, generic_name, brand_names, drug_class, section, content)
-         VALUES (?, ?, ?, ?, ?, ?, ?);`,
-        [
-          chunk.id,
-          chunk.monograph_id,
-          chunk.generic_name,
-          chunk.brand_names,
-          chunk.drug_class,
-          chunk.section,
-          chunk.content,
-        ],
-      );
-    }
-
-    try {
-      await db.execAsync(CREATE_DRUG_MONOGRAPH_CHUNKS_FTS_TABLE);
-      await db.execAsync(
-        `INSERT INTO drug_monograph_chunks_fts(drug_monograph_chunks_fts) VALUES('rebuild');`
-      );
-    } catch (err) {
-      // FTS5 unavailable on this host — retrieval falls back to LIKE on the
-      // chunk table, which still exists.
-      console.warn('[DB] Chunk FTS5 initialization skipped:', err);
-    }
-
+    await seedMonographChunks(db);
     await db.runAsync('UPDATE schema_version SET version = 22;');
+  },
+};
+
+/**
+ * Version 23: Re-seed chunks after monograph content corrections
+ * (empagliflozin weight loss, digoxin dizziness/fatigue). v22 seeded once,
+ * so installs already on v22 would otherwise keep the old text forever.
+ */
+const migration_v23: Migration = {
+  version: 23,
+  up: async (db) => {
+    await seedMonographChunks(db);
+    await db.runAsync('UPDATE schema_version SET version = 23;');
   },
 };
 
@@ -613,6 +629,7 @@ export const MIGRATIONS: Migration[] = [
   migration_v20,
   migration_v21,
   migration_v22,
+  migration_v23,
 ];
 
 /** Run pending migrations */

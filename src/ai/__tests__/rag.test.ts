@@ -139,6 +139,12 @@ describe('Clinical Knowledge Retrieval (chunked FTS5 + rerank)', () => {
       expect(detectQueryIntent('پیراسیٹامول کے مضر اثرات')).toBe('side_effects');
       expect(detectQueryIntent('رات کو دوا لینی ہے')).toBe('timing');
     });
+
+    it('routes symptom words to side effects and drinks to food', () => {
+      expect(detectQueryIntent('celebrex stomach')).toBe('side_effects');
+      expect(detectQueryIntent('jardiance weight loss')).toBe('side_effects');
+      expect(detectQueryIntent('can I drink tea with azithromycin')).toBe('food');
+    });
   });
 
   describe('formatRagContextForPrompt', () => {
@@ -237,6 +243,50 @@ describe('Clinical Knowledge Retrieval (chunked FTS5 + rerank)', () => {
       const matches = await searchClinicalKnowledge('metformin with meals', { limit: 2 });
 
       expect(matches[0]?.generic_name).toBe('Metformin');
+    });
+
+    it('fills the context with other sections when only one drug matches', async () => {
+      const celecoxibChunks = [
+        chunkRow({
+          id: 'mono_celecoxib:food_interactions',
+          monograph_id: 'mono_celecoxib',
+          generic_name: 'Celecoxib',
+          brand_names: 'Celebrex',
+          section: 'food_interactions',
+          content: 'May be taken with or without food.',
+          rank: -5,
+        }),
+        chunkRow({
+          id: 'mono_celecoxib:side_effects',
+          monograph_id: 'mono_celecoxib',
+          generic_name: 'Celecoxib',
+          brand_names: 'Celebrex',
+          section: 'side_effects',
+          content: 'Dyspepsia, diarrhea, abdominal pain.',
+          rank: -4,
+        }),
+        chunkRow({
+          id: 'mono_celecoxib:precautions',
+          monograph_id: 'mono_celecoxib',
+          generic_name: 'Celecoxib',
+          brand_names: 'Celebrex',
+          section: 'precautions',
+          content: 'Use the lowest dose for the shortest duration.',
+          rank: -3,
+        }),
+      ];
+      const getAllAsync = jest.fn().mockResolvedValue(celecoxibChunks);
+      (getDatabase as jest.Mock).mockReturnValue({ getAllAsync });
+
+      const matches = await searchClinicalKnowledge('celebrex stomach', { limit: 5 });
+
+      // Symptom intent puts side_effects first, and the other sections backfill
+      // instead of being deduped away to a single chunk.
+      expect(matches[0]?.section).toBe('side_effects');
+      expect(matches).toHaveLength(3);
+      expect(new Set(matches.map((m) => m.section))).toEqual(
+        new Set(['side_effects', 'food_interactions', 'precautions'])
+      );
     });
 
     it('falls back to an ordered LIKE on chunks when FTS5 throws', async () => {
