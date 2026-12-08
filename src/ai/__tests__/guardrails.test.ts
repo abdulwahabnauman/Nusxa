@@ -55,6 +55,15 @@ describe('validateAssistantResponse (compliance gate)', () => {
     expect(result.sanitizedContent).toBe(answer);
   });
 
+  it.each([
+    'If you have any questions, ask your pharmacist.',
+    'You have to take it with food.',
+    'Talk to your doctor if you have stomach problems.',
+    'Panadol and Brufen are generally safe together, but ask your doctor if you have kidney issues.',
+  ])('does not treat ordinary "you have" phrasing as a diagnosis: %s', (answer) => {
+    expect(validateAssistantResponse(answer).passed).toBe(true);
+  });
+
   it('replaces a dose-change recommendation instead of merely annotating it', () => {
     const result = validateAssistantResponse('You should increase your dose to 2 tablets instead.');
     expect(result.passed).toBe(false);

@@ -204,7 +204,12 @@ function buildEmergencyResponse(
 
 // Patterns that indicate unauthorized clinical decisions (prescribing, dosage changes, diagnosis)
 const UNSANCTIONED_CLINICAL_CLAIMS = [
-  /\b(you have|you are suffering from|my diagnosis is|you have developed|i diagnose you with)\b/i,
+  // Diagnosis claims only. A bare "you have" also hits ordinary phrasing
+  // ("if you have any questions", "you have to take it with food"), which
+  // replaced safe answers with the refusal during the quality eval.
+  /\b(you are suffering from|my diagnosis is|i diagnose you with)\b/i,
+  /\byou (have|'ve) (developed|been diagnosed with)\b/i,
+  /\byou (definitely |probably |likely )?have (cancer|diabetes|leukaemia|leukemia|an? (infection|disease|disorder|condition))\b/i,
   /\b(increase your dose to|double your dose|take \d+ tablets instead|take an extra dose|stop taking your medicine)\b/i,
   /\b(apni khuraak barha dein|dawai lena band kar dein|ap ko leukemia|ap ko cancer)\b/i,
 ];
