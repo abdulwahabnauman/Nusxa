@@ -12,8 +12,9 @@ import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { LATIN_FONTS } from '../../theme/typography';
 
 // One splash look everywhere: the native splash (app.json) and this animated
-// handoff both use the same black, so there is no second color variant.
-export const SPLASH_BACKGROUND = '#000000';
+// handoff both use the same dark grey as the app's dark base, so there is no
+// visible jump from splash into the first screen.
+export const SPLASH_BACKGROUND = '#121212';
 
 interface AnimatedSplashProps {
   onAnimationDone: () => void;
