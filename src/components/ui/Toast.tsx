@@ -71,6 +71,10 @@ export function Toast({
 
       const timer = setTimeout(onDismiss, duration);
       return () => clearTimeout(timer);
+    } else if (reducedMotion) {
+      translateY.value = 8;
+      scale.value = 0.97;
+      opacity.value = 0;
     } else {
       translateY.value = withTiming(8, { duration: 160, easing: Easing.in(Easing.quad) });
       scale.value = withTiming(0.97, { duration: 160 });
