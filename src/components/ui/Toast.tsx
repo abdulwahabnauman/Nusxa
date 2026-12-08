@@ -53,16 +53,19 @@ export function Toast({
   const insets = useSafeAreaInsets();
   const translateY = useSharedValue(10);
   const translateX = useSharedValue(0);
+  const scale = useSharedValue(0.97);
   const opacity = useSharedValue(0);
 
   useEffect(() => {
     if (visible) {
-      // Calm entrance: gentle fade with a soft 10px rise into place, no bounce.
+      // Calm entrance: soft spring settle with a subtle 0.97 -> 1 pop.
       // Reduced-motion users get a plain fade with no movement.
       if (reducedMotion) {
         translateY.value = 0;
+        scale.value = 1;
       } else {
-        translateY.value = withTiming(0, { duration: 220, easing: Easing.out(Easing.cubic) });
+        translateY.value = withSpring(0, { damping: 20, stiffness: 260, mass: 0.9 });
+        scale.value = withSpring(1, { damping: 20, stiffness: 260, mass: 0.9 });
       }
       opacity.value = withTiming(1, { duration: 180 });
 
@@ -70,12 +73,17 @@ export function Toast({
       return () => clearTimeout(timer);
     } else {
       translateY.value = withTiming(8, { duration: 160, easing: Easing.in(Easing.quad) });
+      scale.value = withTiming(0.97, { duration: 160 });
       opacity.value = withTiming(0, { duration: 160 });
     }
-  }, [visible, duration, onDismiss, translateY, opacity, reducedMotion]);
+  }, [visible, duration, onDismiss, translateY, opacity, reducedMotion, scale]);
 
   const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: translateX.value }, { translateY: translateY.value }],
+    transform: [
+      { translateX: translateX.value },
+      { translateY: translateY.value },
+      { scale: scale.value },
+    ],
     opacity: opacity.value,
   }));
 
