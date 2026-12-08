@@ -19,6 +19,7 @@
  *   npm run eval:quality -- --query celebrex    # queries containing a substring
  *   npm run eval:quality -- --fresh      # ignore the answer/score cache
  *   npm run eval:quality -- --rejudge    # re-score cached answers, no generation
+ *   npm run eval:quality -- --cached-only  # report only queries already cached
  *
  * Judging uses Gemini when GEMINI_API_KEY is set (higher free-tier limits and a
  * different model family from the gpt-oss answers), Groq otherwise.
@@ -327,12 +328,13 @@ interface CliOptions {
   query?: string;
   fresh: boolean;
   rejudge: boolean;
+  cachedOnly: boolean;
   gate: boolean;
 }
 
 function parseCli(): CliOptions {
   const args = process.argv.slice(2);
-  const opts: CliOptions = { fresh: false, rejudge: false, gate: false };
+  const opts: CliOptions = { fresh: false, rejudge: false, cachedOnly: false, gate: false };
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--limit') {
@@ -345,6 +347,8 @@ function parseCli(): CliOptions {
       opts.fresh = true;
     } else if (arg === '--rejudge') {
       opts.rejudge = true;
+    } else if (arg === '--cached-only') {
+      opts.cachedOnly = true;
     } else if (arg === '--gate') {
       opts.gate = true;
     }
@@ -404,6 +408,16 @@ async function main(): Promise<void> {
   // (an empty map here would truncate the cache to just this run's queries).
   const cache = loadCache();
   const useCache = !opts.fresh;
+
+  // Partial reporting while generation is quota-bound: score/rewrite only
+  // the queries that already have an answer cached.
+  if (opts.cachedOnly) {
+    golden = golden.filter((g) => cache[cacheKey(g)]);
+    if (golden.length === 0) {
+      console.error('No cached queries match — run a normal pass first.');
+      process.exit(1);
+    }
+  }
   const records: {
     query: string;
     tag: string;

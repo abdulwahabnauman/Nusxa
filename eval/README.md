@@ -154,6 +154,7 @@ npm run eval:quality -- --limit 5     # first 5 queries (smoke run)
 npm run eval:quality -- --query celebrex   # queries containing a substring
 npm run eval:quality -- --fresh       # ignore cached model responses
 npm run eval:quality -- --rejudge     # re-score cached answers, no generation
+npm run eval:quality -- --cached-only # report only queries already cached
 npm run eval:quality -- --gate        # exit 1 if mean groundedness < 4
 ```
 
@@ -214,8 +215,13 @@ The retrieval pass that followed (same day: intent words routed to the right
 section, single-drug context topped up with that drug's other sections, two
 monograph gaps filled, chunks re-seeded by migration v23) re-scored all five
 of those queries fresh at C5 G5 A5. The table above stays the historical
-baseline to beat; the full-set numbers after that change are re-measured
-separately.
+baseline to beat.
+
+Partial re-measurement after that pass (2026-12-09, Gemini judge, 15 of 50
+queries cached — the rest were still quota-bound on answer generation):
+context relevance 4.93, groundedness 5.00, answer relevance 5.00, zero
+guardrail replacements. Judge labels differ between these two measurements;
+re-judge the whole set with `--rejudge` before comparing them directly.
 
 Latency numbers from this harness are meaningless for devices — it runs
 in-memory on a laptop.
