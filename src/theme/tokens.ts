@@ -36,9 +36,12 @@ export const lightTokens = {
 
 export const darkTokens = {
   background: {
-    primary: '#000000',
-    surface: '#0F0F0F',
-    subtle: '#171717',
+    // Dark grey, not pure black: #000 + near-white text halates. Each step
+    // up is a visibly lighter surface so cards/popovers read as elevated
+    // without leaning on shadows, which vanish against a dark base.
+    primary: '#121212',
+    surface: '#1A1A1A',
+    subtle: '#232323',
   },
   text: {
     primary: '#F5F5F3',
@@ -47,7 +50,7 @@ export const darkTokens = {
     disabled: '#8F8F89',
   },
   border: {
-    default: '#242424',
+    default: '#2C2C2C',
     strong: '#383838',
     control: '#666666',
   },
@@ -131,7 +134,7 @@ export const elderlyTokens = {
       subtle: '#2A2A2A',
     },
     text: {
-      primary: '#FFFFFF', // Pure white
+      primary: '#F2F2F2', // Not pure white: it halates on the dark base
       secondary: '#E0E0E0',
       disabled: '#9E9E9E',
     },
