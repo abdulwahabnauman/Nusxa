@@ -182,22 +182,24 @@ Web mode is **not supported** (no pinned `react-native-web`; see `readme.md`).
 
 ## 7. Testing & Verification
 
-Automated checks present in the repository and their **actual results, executed on 2026-09-03** in this workspace (Windows, Node v24.18.0):
+Automated checks present in the repository and their **actual results** (latest full run: 2026-12-08, Windows, Node v22.23.5):
 
 | Check | Command | Result |
 | ----- | ------- | ------ |
-| Unit tests (Jest + jest-expo, 19 suites / 222 tests) | `npm test` | **PASS** — 19/19 suites, 222/222 tests, 9.1 s |
+| Unit tests (Jest + jest-expo, 24 suites / 267 tests) | `npm test` | **PASS** — 24/24 suites, 267/267 tests |
+| RAG retrieval golden set (50 bilingual queries, real FTS5) | `npm run eval:rag` | **PASS** — hit@1 100%, hit@5 100%, MRR 1.00, section-fit@3 100% |
 | Static type checking (strict TS) | `npx tsc --noEmit` | **PASS** — no diagnostics |
-| Lint (ESLint 9 + eslint-config-expo) | `npm run lint` | **PASS** — 0 errors, 0 warnings (app/ + src/ scope) |
+| Lint (ESLint 9 + eslint-config-expo) | `npm run lint` | **PASS** — 0 errors, 4 pre-existing warnings (exhaustive-deps / unused var) |
 | OCR golden-set evaluation | `npm run eval` | **PASS on synthetic fixtures** — first run 2026-09-03 through the deployed worker proxy: 3/3 samples scored, the blank-paper negative returned zero medicines (no hallucination), and the 2100px page plus its 1568px-downscaled twin both scored 100% on name/dosage/frequency/duration. Synthetic typed pages only — real anonymized prescriptions remain the prerequisite for a meaningful accuracy figure |
 | Android APK/AAB build | see §8 | Not verified in this environment — no build artifacts present in the repository |
 
-Unit test scope (`src/**/__tests__/`): prescription validation, inventory/refill math, drug-interaction checking, dose/save duplicate matching, blur-sharpness scoring, PDF page/layout helpers, AI provider routing, AI failure classification and retry-delay parsing, AI chat prompt construction, AI query routing and cache lookup, OCR post-processing, OCR prompt and response-schema invariants, OCR upload-image sizing, markdown rendering, pill-icon rendering, tab events, input length constraints.
+Unit test scope (`src/**/__tests__/`): prescription validation, inventory/refill math, drug-interaction checking, dose/save duplicate matching, blur-sharpness scoring, PDF page/layout helpers, AI provider routing, AI failure classification and retry-delay parsing, AI chat prompt construction, AI query routing and cache lookup, safety guardrails (emergency triage, prompt-injection screen, output compliance gate), RAG query construction and reranking, OCR post-processing, OCR prompt and response-schema invariants, OCR upload-image sizing, markdown rendering, pill-icon rendering, tab events, input length constraints.
 
 ```text
 TypeScript: PASS
-Tests:      PASS (222/222)
-Lint:       PASS (0 errors, 0 warnings)
+Tests:      PASS (267/267)
+RAG eval:   PASS (hit@1 100%, MRR 1.00)
+Lint:       PASS (0 errors, 4 warnings)
 Build:      Not verified in the current environment
 ```
 

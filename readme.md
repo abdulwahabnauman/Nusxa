@@ -35,7 +35,9 @@ Scan the QR code with Expo Go on your phone.
 ```bash
 npm test
 ```
-Jest + `jest-expo` unit suites live under `src/**/__tests__/` and cover the pure logic that clinical UX depends on: validation, inventory math, interaction checking, `savePrescription` fuzzy duplicate matching (DB + notifications mocked), migration ordering, and notification budgeting. CI (`.github/workflows/ci.yml`) runs `tsc`, `expo lint` and the suite on every push/PR.
+Jest + `jest-expo` unit suites live under `src/**/__tests__/` and cover the pure logic that clinical UX depends on: validation, inventory math, interaction checking, `savePrescription` fuzzy duplicate matching (DB + notifications mocked), migration ordering, notification budgeting, safety guardrails (emergency triage, prompt-injection screen, output compliance gate), and RAG query construction/reranking. CI (`.github/workflows/ci.yml`) runs `tsc`, `expo lint`, the Jest suite, and the RAG retrieval eval on every push/PR.
+
+Retrieval quality is gated separately from unit tests: `npm run eval:rag` replays 50 golden bilingual queries (English, Roman Urdu, Urdu script) against a real FTS5 index built from the shipped monographs and fails below the hit@1/hit@5/MRR/section-fit thresholds. It needs no API keys and runs in about a second (see `eval/README.md`).
 
 ### Configure the AI Services
 Nusxa uses three separate free-tier AI providers, split by task:
@@ -71,8 +73,8 @@ Nusxa Chat implements the industry-standard five-pillar architecture for product
                                                  │ (if clinical inquiry)
                                                  ▼
                                        [Pillar 4: On-Device RAG]
-                                       SQLite FTS5 + BM25 Ranking
-                                       - 700+ Top Prescribed Medications
+                                       SQLite FTS5 + Weighted BM25 + Rerank
+                                       - 56 Drug Monographs x 6 Sections
                                        - Drug-Food (Milk/Calcium) & DDIs
                                                  │
                                                  ▼
@@ -99,10 +101,11 @@ Nusxa Chat implements the industry-standard five-pillar architecture for product
    - Routes inputs through a zero-cost hierarchy: `Emergency (0ms)` → `Static Cache (0ms)` → `Local SQLite Tool (<15ms)` → `On-Device RAG + LLM Network Call`.
    - Resolves 30–40% of conversational traffic (greetings, polite acknowledgments, app identity) instantly with zero token consumption.
 4. **On-Device Clinical Knowledge Retrieval / RAG (`src/ai/rag.ts`)**:
-   - Shipped with an authoritative on-device clinical monograph database covering 700+ prominent generic and brand-name medications across South Asia and global practice (`drug_monographs` table).
-   - Full-text search powered by SQLite's built-in **FTS5 virtual table (`drug_monographs_fts`)** with **BM25 keyword relevance ranking**.
-   - Translates natural questions (e.g. *"Can I take ciprofloxacin with milk?"*, *"kya me novidat doodh k sath le skta hu?"*) into exact Boolean FTS5 queries (`'ciprofloxacin AND (milk OR calcium OR food)'`) and injects verified monograph excerpts (~250 words) into the LLM context.
-   - Eliminates drug-food chelation and drug-drug interaction hallucinations with 0ms network latency and 100% offline reliability.
+   - Ships 56 clinical drug monographs (generic + South Asian brand names), stored in `drug_monographs` and split into six section chunks per drug (`drug_monograph_chunks`, mirrored into FTS5).
+   - Retrieval is chunk-level: weighted BM25 over FTS5 (drug-name columns weighted far above free text), an entity pass plus a topic-constrained pass, then deterministic reranking by drug-name hit and question-intent section match (food, timing, interactions, side effects, safety, indication).
+   - English, Roman Urdu and Urdu-script questions resolve to the same canonical drug and section (*"kya me novidat doodh k sath le skta hu?"* → Ciprofloxacin food-interaction chunk); if FTS5 is unavailable it falls back to an ordered `LIKE` and then to the bundled in-memory chunks.
+   - Only the top ~5 section chunks are injected into the LLM context (with a source-naming instruction), not whole documents.
+   - Retrieval quality is measured, not assumed: `npm run eval:rag` scores 50 bilingual golden queries and runs in CI. Current golden-set results: hit@1 100%, hit@5 100%, MRR 1.00, section-fit@3 100%.
 5. **Runtime Observability & Live Telemetry (`src/ai/observability.ts`)**:
    - Records live latency, token consumption, cache hit ratios, RAG activations, and guardrail trigger rates in an on-device ring buffer.
    - Injects subtle provenance metadata pills under assistant message bubbles (`⚡ Cached • 0ms • $0`, `📋 Grounded SQLite • 12ms`, `🛡️ Emergency Triage • Intercepted`, `📚 Clinical RAG (BM25) • 320ms`, `⚡ AI • 320ms • ~$0.0005`).

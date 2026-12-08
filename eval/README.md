@@ -1,8 +1,16 @@
 # Golden-Set Evaluation Harness
 
-You cannot improve what you do not measure. This folder measures the
-prescription OCR pipeline end to end, so every pipeline change can be scored
-before and after.
+You cannot improve what you do not measure. This folder holds two independent
+harnesses:
+
+1. **Prescription OCR** (`npm run eval`) — scores the scan pipeline end to end
+   against labeled images. Needs Gemini or the worker proxy. See below.
+2. **RAG retrieval** (`npm run eval:rag`) — scores clinical-knowledge retrieval
+   against a bilingual golden query set. Fully deterministic, offline, no API
+   keys, runs in CI. See [RAG retrieval evaluation](#rag-retrieval-evaluation).
+
+The OCR harness measures the prescription OCR pipeline end to end, so every
+pipeline change can be scored before and after.
 
 > **`results.csv` is a historical log, not a current benchmark.** The
 > committed rows end at the last recorded run; the golden set is currently
@@ -13,8 +21,10 @@ before and after.
 
 ```
 eval/
-├── run-eval.ts                        # the harness (npm run eval)
+├── run-eval.ts                        # OCR harness (npm run eval)
 ├── results.csv                        # one row per sample per run (append-only history)
+├── rag-eval.ts                        # RAG retrieval harness (npm run eval:rag)
+├── rag-golden.json                    # 50 labeled bilingual retrieval queries
 └── golden/                            # the labeled dataset
     ├── blank_paper.jpg                # negative: a photographed blank sheet
     ├── blank_paper.expected.json
@@ -98,3 +108,35 @@ Run the harness before and after every pipeline change; `results.csv` keeps
 the history so regressions are visible at a glance. Aim for 20-40 real
 (anonymized) samples over time, covering typed and handwritten, English and
 Urdu, single- and multi-medicine prescriptions.
+
+## RAG retrieval evaluation
+
+```bash
+npm run eval:rag
+```
+
+`rag-eval.ts` exercises the **real retrieval path** (`searchClinicalKnowledgeWithDb`)
+against a real FTS5 index built in memory from the shipped monographs — the same
+SQL the app runs on device. `rag-golden.json` holds 50 queries across English,
+Roman Urdu and Urdu script, each with the drug (and, where unambiguous, the
+monograph section) that should answer it.
+
+| Metric | Definition | Gate |
+| --- | --- | --- |
+| hit@1 / hit@3 / hit@5 | an expected drug appears in the top k chunks | hit@1 ≥ 80%, hit@5 ≥ 92% |
+| MRR | mean reciprocal rank of the first expected drug | ≥ 0.85 |
+| Urdu hit@1 | subgroup: Urdu-script queries, rank 1 | ≥ 60% |
+| Section@3 | expected section present within the top 3 chunks | ≥ 85% |
+
+The script exits non-zero when any metric falls below its threshold, and CI
+runs it after the Jest suite. Gates sit below the measured baseline (Dec 2026:
+hit@1 100%, MRR 1.00, Section@3 100%) so the suite is a regression alarm, not a
+flaky restatement of last week's exact score.
+
+What it does **not** measure: answer wording or groundedness of the LLM
+response (that needs an LLM-as-judge step with API spend), and latency on a
+real device (the harness uses in-memory `node:sqlite`; the Jest suite and the
+chat provenance pills cover the on-device path). The golden set is written
+from the shipped monographs by construction — it tests that the right drug and
+section are retrieved, not that the monographs themselves are clinically
+complete.

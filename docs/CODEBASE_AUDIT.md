@@ -39,6 +39,30 @@
 >   `settings.tsx`), real-photo OCR accuracy benchmark (eval golden set is still
 >   synthetic), and removal of leftover `as any`/console noise. `eval/README.md` now
 >   flags `results.csv` as a historical log.
+>
+> **STATUS UPDATE (Dec 2026) — RAG hardening + safety layers:**
+> - **Retrieval was never measured; now it is.** A 21-query probe showed 62%
+>   hit@1, 0% for Urdu-script questions, an unordered `LIKE` fallback and a
+>   distractor outranking the asked-about drug. Fixes: Unicode-aware query
+>   cleaning + Urdu-script drug aliases; section-level chunks
+>   (`drug_monograph_chunks`, migration v22) with weighted BM25 (name columns
+>   10/8 vs content 1); two-pass FTS (entity + topic) so a drug is never dropped
+>   for not repeating the topic word; deterministic reranking by name hit +
+>   intent-section fit (with word-boundary matching — "رات" inside "اثرات" no
+>   longer reroutes side-effect questions); ordered `LIKE` fallback; ~30 extra
+>   South Asian brand aliases.
+> - **Evaluated, not assumed:** `npm run eval:rag` (new, in CI) scores 50
+>   bilingual golden queries against real FTS5 — currently hit@1 100%, hit@5
+>   100%, MRR 1.00, section-fit@3 100% (pre-hardening probe baseline: 62% / 81%
+>   / 0.71). Jest is now 24 suites / 267 tests.
+> - **Safety:** deterministic prompt-injection screen (flags attempts, hardens
+>   the system prompt, never blocks a legitimate clinical question), and an
+>   output compliance gate that replaces — not merely annotates — responses
+>   making unsanctioned claims (diagnosis, dose change, stopping medicine).
+>   Chat replies now cite their RAG sources under the message.
+> - **Still open:** groundedness/answer-quality eval (LLM-as-judge), real-device
+>   retrieval latency benchmark, broader real-world query coverage in the
+>   golden set, and the i18n/encryption/large-screen items above.
 
 ---
 
