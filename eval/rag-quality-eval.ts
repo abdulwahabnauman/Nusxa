@@ -442,8 +442,10 @@ async function main(): Promise<void> {
 
     if (cached) {
       // --rejudge reuses the stored answer (no generation spend) and only
-      // re-runs the judge, e.g. after switching judge providers.
-      if (opts.rejudge && cached.answer) {
+      // re-runs the judge, e.g. after switching judge providers. An entry
+      // cached without scores means judging failed last time (quota, outage)
+      // — judge it now instead of paying for the generation twice.
+      if ((opts.rejudge || !cached.scores) && cached.answer) {
         const matches = await searchClinicalKnowledgeWithDb(db, item.q, {
           limit: EVAL_LIMIT,
           activeMedicines: item.active,
@@ -553,7 +555,9 @@ async function main(): Promise<void> {
       ...(judgeError ? { judgeError } : {}),
       ts: new Date().toISOString(),
     };
-    if (!judgeError) cache[key] = entry;
+    // Keep a generated answer even when the judge failed, so a rate-limited
+    // or mis-keyed judge never forces the generator to spend quota twice.
+    if (answer) cache[key] = entry;
     fs.writeFileSync(CACHE_PATH, JSON.stringify(cache, null, 2));
 
     records.push({
