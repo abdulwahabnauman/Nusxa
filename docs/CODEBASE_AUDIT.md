@@ -55,7 +55,7 @@
 > - **Evaluated, not assumed:** `npm run eval:rag` (new, in CI) scores 50
 >   bilingual golden queries against real FTS5 — currently hit@1 100%, hit@5
 >   100%, MRR 1.00, section-fit@3 100% (pre-hardening probe baseline: 62% / 81%
->   / 0.71). Jest is now 24 suites / 274 tests.
+>   / 0.71). Jest is now 25 suites / 276 tests.
 > - **Safety:** deterministic prompt-injection screen (flags attempts, hardens
 >   the system prompt, never blocks a legitimate clinical question), and an
 >   output compliance gate that replaces — not merely annotates — responses
@@ -76,7 +76,7 @@
 >   enalapril alias error (Zestril is lisinopril — a lisinopril monograph now
 >   exists), missing salbutamol administration text + intent routing, and an
 >   ungrounded "stomach upset" claim, all fixed and re-scored. Jest is now
->   24 suites / 274 tests.
+>   25 suites / 276 tests.
 > - **Still open:** real-device retrieval latency benchmark, broader
 >   real-world query coverage in the golden set, and the
 >   i18n/encryption/large-screen items above.
@@ -115,7 +115,7 @@
 ### 1.3 Dead code & leftovers
 
 - ✅ FIXED — **dead config constants**: `MAX_IMAGE_SIZE_BYTES`, `SUPPORTED_IMAGE_FORMATS`, `UNDO_WINDOW_SECONDS` and `SNOOZE_MINUTES` are gone; `MAX_RETAINED_IMAGES` is the only retention constant left and it is used by `src/utils/archiveImages.ts`.
-- ⬜ PARTIAL — **unused imports**: `deleteMedicine`/`Linking` in `app/medicine/[id].tsx` are now used (H5 + refill); re-audit the rest.
+- ✅ FIXED — **unused imports**: lint reports no unused imports/vars beyond one pre-existing `isRTL` warning in `BiometricLock.tsx`.
 - ✅ FIXED — **`MedicineWithSchedule`** no longer exists in `src/types/models.ts`.
 - ✅ FIXED `f13dfc8` — **react-query overhead**: now actually adopted for list reads instead of sitting idle.
 - ✅ FIXED `e48a4de` — **`env.example` junk line** cleaned; **`improvements.txt`** deleted.
@@ -149,14 +149,14 @@
 3. ✅ FIXED `f13dfc8` — Home screen loads parallelized.
 
 ### Code quality
-4. ⬜ PARTIAL — dead-code sweep (see §1.3 for what remains).
+4. ✅ FIXED — dead-code sweep done (see §1.3; remaining `⬜` there is a standing re-audit note, not a known item).
 5. ✅ FIXED `3937be1` — schema versioning unified (single constant, migrations store the real version).
-6. ⬜ OPEN — remove the `as any` casts in `savePrescription.ts` by aligning `MedicineJSON` and `Medicine` types.
+6. ✅ FIXED — no `as any` casts remain in `src/` or `app/`.
 7. ✅ FIXED `3937be1` — `appVersion` via `expo-constants`.
 8. ✅ FIXED `e48a4de` — single source of truth for AI model constants (`src/constants/ai-models.ts`).
 9. ✅ FIXED `b9fddfd` — **tests exist**: Jest + jest-expo configured (`npm test`); 75 unit tests across `validation`, `inventory`, `interactions`, `savePrescription` (fuzzy matching) in `src/utils/__tests__/`. Migration idempotency tests still open.
 10. ✅ FIXED `e48a4de` — root `.md` clutter moved to `docs/` (readme slimming still open).
-11. ⬜ OPEN — strip `console.log`s / leveled logger disabled in release.
+11. ✅ FIXED — no bare `console.log` left in production paths; diagnostics are `__DEV__`-gated and the rest are error-path warnings.
 12. ✅ FIXED `e48a4de` — `env.example` junk fixed; `improvements.txt` deleted.
 
 ### Data layer
