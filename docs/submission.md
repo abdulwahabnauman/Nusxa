@@ -33,7 +33,7 @@ All items below exist in the current source tree; file references are given for 
 
 ### 2.1 Prescription scanning and AI extraction
 - Camera capture with a **blur gate** (Laplacian-variance sharpness score; threshold `BLUR_VARIANCE_THRESHOLD = 55` in `src/constants/config.ts`) that asks for a retake before spending an API call (`app/scan.tsx`, `src/utils/sharpness.ts`).
-- Up to 3 pages per scan (`MAX_PRESCRIPTION_PAGES`), 10 MB per image (`MAX_IMAGE_SIZE_BYTES`).
+- Up to 3 pages per scan (`MAX_PRESCRIPTION_PAGES` in `src/constants/config.ts`).
 - OCR pipeline against Google Gemini vision with a fixed response schema, post-processing, validation and per-field confidence; fields below `LOW_CONFIDENCE_THRESHOLD = 0.6` are flagged for review (`src/ai/pipeline.ts`, `src/ai/prompts.ts`, `src/ai/postprocess.ts`, `src/ai/validation.ts`; `app/processing.tsx`, `app/review.tsx`). The page uploaded for OCR is downscaled to `OCR_MAX_IMAGE_EDGE = 1568` px on its long edge while the persisted image keeps full resolution (`src/utils/ocr-image.ts`).
 - Review screen lets the user edit/confirm every extracted medicine before it is saved (`app/review.tsx`, `src/utils/savePrescription.ts` with fuzzy duplicate detection).
 
@@ -41,7 +41,7 @@ All items below exist in the current source tree; file references are given for 
 - Active medicines list with refill estimates computed from remaining quantity and schedule (`app/(tabs)/medicines.tsx`, `src/utils/inventory.ts`).
 - Per-medicine schedules (time, frequency, window, meal instruction) with scheduled local notifications via `expo-notifications`; dose logging into `dose_records`; snooze (configurable, default 10 min) and reminder escalation (`app/schedule.tsx`, `app/medicine/[id].tsx`, `src/utils/notifications.ts`).
 - Throttled **refill reminders** (state in `reminders_state` KV table) and **follow-up visit reminders** from prescription visit dates (`src/utils/notifications.ts`).
-- 30-second undo window (`UNDO_WINDOW_SECONDS`) for destructive list actions via action toasts (`src/components/ui/GlobalToast.tsx`).
+- Undo on destructive list actions via action toasts (`src/components/ui/GlobalToast.tsx`; action toasts stay visible for 5 s).
 - **Android home-screen widget** showing the next due dose and a **"Today" app shortcut**, injected at prebuild by custom config plugins (`plugins/with-next-dose-widget`, `plugins/with-today-shortcut`).
 
 ### 2.3 History, analytics and clinical extras
@@ -75,7 +75,7 @@ All items below exist in the current source tree; file references are given for 
 
 - **Frontend / navigation:** Expo Router v6 file-based routes under `app/`; four tabs (`(tabs)/`: Home, Medicines, History, Settings) plus modal/card screens for scan → processing → review, chat, schedule, analytics, detail pages.
 - **State:** Zustand v5 stores (`auth`, `settings`, `theme`) for session/preferences; TanStack Query caches DB reads (`src/hooks/queries.ts`).
-- **Database:** `expo-sqlite` (`nusxa.db`), schema version 19 with sequential migrations, foreign-key cascades, repository layer (`src/db/database.ts`, `schema.ts`, `migrations.ts`, `repositories/`). Tables: `profile`, `prescriptions`, `medicines`, `schedules`, `dose_records`, `reminders_state`, `schema_version`, plus four `education_*` tables.
+- **Database:** `expo-sqlite` (`nusxa.db`), schema version 24 with sequential migrations, foreign-key cascades, repository layer (`src/db/database.ts`, `schema.ts`, `migrations.ts`, `repositories/`). Tables: `profile`, `prescriptions`, `medicines`, `schedules`, `dose_records`, `reminders_state`, `schema_version`, the `drug_monographs` / `drug_monograph_chunks` clinical-knowledge tables (+ FTS5 mirrors), plus four `education_*` tables.
 - **AI layer:** `src/ai/` (client, OCR pipeline, prompts, post-processing, validation, routing, failure classification/retry in `retry-after.ts`) → Gemini (vision), Groq / OpenRouter (text), directly or via `worker/` proxy. `retry-after.ts` and `constants/ai-models.ts` are imported by the worker as well as the app, so the two runtimes cannot disagree about model names, timeouts or what counts as retryable.
 - **Native layer:** `android/` is Expo prebuild output (gitignored, regenerable); custom config plugins inject the widget and shortcut; `MainActivity` registers the native splash.
 - **Data flow (core):** scan → blur gate → OCR pipeline (processing screen) → review/edit → save (repositories) → notifications + widget sync → tabs render via react-query → dose logging writes `dose_records` → analytics.
@@ -260,7 +260,7 @@ No secret values are stored in any of these files.
 - **Urdu wordmark limitation:** the splash wordmark always renders in Latin Inter because Nastaliq shaping mangles Latin brand text.
 - **Eval accuracy figures rest on synthetic fixtures only.** The harness ran for the first time on 2026-09-03 (3 samples, through the deployed worker): the blank-paper negative returned zero medicines, and `synthetic_typed_rx` plus its 1568px-downscaled twin both scored 100% on every field — so downscaling the upload copy to `OCR_MAX_IMAGE_EDGE` costs nothing on clean typed print. That is not a real-world accuracy number: the golden set still holds no photographed, handwritten or glare-affected prescription, and `eval/results.csv` holds a single run. It is not part of CI. Populating `eval/golden/` with 20-40 anonymized real prescriptions remains the prerequisite for measuring OCR quality.
 - **OCR latency is provider-bound, and not yet fully mitigated.** Verified on a physical device 2026-09-02: a 3-page scan through the proxy ran 46 s before the worker's 45 s deadline returned a structured 504, and two direct-Gemini attempts hit the app's own 60 s budget. A further device log on 2026-09-03 shows five worker deadlines and two client aborts on single-page scans before one attempt succeeded and returned a complete 897-character extraction — so the provider does answer, just often outside the budget. The earlier conclusion that "payload size is not the cause" measured *upload bytes* (0.14 MB per page) and did not account for *vision token count*, which is what drives inference time: the camera captures at `quality: 1.0` with no resize, so full-resolution frames were being sent for Gemini to downscale server-side anyway. The page uploaded for OCR is now downscaled to `OCR_MAX_IMAGE_EDGE = 1568` px on its long edge (`src/utils/ocr-image.ts`, `src/ai/pipeline.ts`), leaving the persisted review/history image at full resolution. **That mitigation has not yet been measured on a device**, so this limitation stands until it is. Failures surface as localized, actionable copy with working Retry/Back buttons rather than raw provider JSON or a bare "Aborted", and the budgets stay nested (45 s worker attempt inside a 60 s client budget) so the app always receives a real reply; but a slow provider is still slow, and Gemini is the only vision path by design.
-- **No CI pipeline** is configured in the repository; verification commands must be run manually.
+- **CI** lives in `.github/workflows/ci.yml` (tsc, expo lint, Jest, and the RAG retrieval eval on every push/PR). The quality eval stays manual because it spends external quota.
 
 ---
 
@@ -271,7 +271,7 @@ No secret values are stored in any of these files.
 - [x] `readme.md` (developer handoff guide) and `docs/` design/audit notes
 - [x] Configuration: `app.json`, `eas.json`, `env.example`, `package.json`, TS/ESLint/Babel/Metro configs
 - [x] Required assets: icons, splash images, bundled fonts (Inter, Noto Nastaliq Urdu)
-- [x] Unit test suites (16 files, 188 tests) and the OCR eval harness (`eval/run-eval.ts` — golden set not yet populated, see §11)
+- [x] Unit test suites (24 suites / 274 tests), the RAG retrieval + answer-quality evals, and the OCR eval harness (`eval/run-eval.ts` — 3 synthetic golden samples, see §11)
 - [ ] APK / AAB artifact — **not committed**; produce with `eas build --platform android --profile preview` (evaluator APK) or the local Gradle release command in §8
 - [ ] `.env` — intentionally excluded (gitignored); provide values per `env.example` at build time
 

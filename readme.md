@@ -101,8 +101,8 @@ Nusxa Chat implements the industry-standard five-pillar architecture for product
    - Routes inputs through a zero-cost hierarchy: `Emergency (0ms)` → `Static Cache (0ms)` → `Local SQLite Tool (<15ms)` → `On-Device RAG + LLM Network Call`.
    - Resolves 30–40% of conversational traffic (greetings, polite acknowledgments, app identity) instantly with zero token consumption.
 4. **On-Device Clinical Knowledge Retrieval / RAG (`src/ai/rag.ts`)**:
-   - Ships 56 clinical drug monographs (generic + South Asian brand names), stored in `drug_monographs` and split into six section chunks per drug (`drug_monograph_chunks`, mirrored into FTS5).
-   - Retrieval is chunk-level: weighted BM25 over FTS5 (drug-name columns weighted far above free text), an entity pass plus a topic-constrained pass, then deterministic reranking by drug-name hit and question-intent section match (food, timing, interactions, side effects, safety, indication).
+   - Ships 57 clinical drug monographs (generic + South Asian brand names), stored in `drug_monographs` and split into six section chunks per drug (`drug_monograph_chunks`, mirrored into FTS5).
+   - Retrieval is chunk-level: weighted BM25 over FTS5 (drug-name columns weighted far above free text), an entity pass plus a topic-constrained pass, then deterministic reranking by drug-name hit and question-intent section match (food, timing, interactions, side effects, safety, indication, administration).
    - English, Roman Urdu and Urdu-script questions resolve to the same canonical drug and section (*"kya me novidat doodh k sath le skta hu?"* → Ciprofloxacin food-interaction chunk); if FTS5 is unavailable it falls back to an ordered `LIKE` and then to the bundled in-memory chunks.
    - Only the top ~5 section chunks are injected into the LLM context (with a source-naming instruction), not whole documents.
    - Retrieval quality is measured, not assumed: `npm run eval:rag` scores 50 bilingual golden queries and runs in CI. Current golden-set results: hit@1 100%, hit@5 100%, MRR 1.00, section-fit@3 100%.
@@ -267,8 +267,8 @@ nusxa/
 │   │
 │   ├── db/                       # SQLite database layer
 │   │   ├── database.ts           # Connection manager (open, get, close)
-│   │   ├── schema.ts             # SQL CREATE statements (v2 schema)
-│   │   ├── migrations.ts         # Migration runner (version-based, currently v12)
+│   │   ├── schema.ts             # SQL CREATE statements + CURRENT_SCHEMA_VERSION
+│   │   ├── migrations.ts         # Migration runner (version-based, currently v24)
 │   │   ├── schemas/
 │   │   │   └── education.ts      # Education library SQL schema
 │   │   └── repositories/         # Data access layer (one file per table)
@@ -716,8 +716,8 @@ Pressing `s` in `npx expo start` toggles Metro to target a dev-client build inst
 
 ### Database migration errors
 - Migrations are versioned in `src/db/migrations.ts`
-- Current schema version: **12** (v1 core → v2 language → v3 settings columns → v4 education tables → v5 consistency → v6 education seed data → v7 profile settings backfill → v8 expanded content → v9 eastern_numerals preference → v10 reminder windows → v11 per-language Learn cache → v12 snooze/high-contrast + reminders_state)
-- If you get migration errors, delete the app data and restart (or increment `SCHEMA_VERSION` in schema.ts and add a new migration)
+- Current schema version: **24** (v1 core → v2 language → v3 settings columns → v4 education tables → v5 consistency → v6 education seed data → v7 profile settings backfill → v8 expanded content → v9 eastern_numerals preference → v10 reminder windows → v11 per-language Learn cache → v12 snooze/high-contrast + reminders_state → v13–v21 later columns, feature tables and the monograph/education seeds → v22 section-level RAG chunks → v23 chunk re-seed after monograph corrections → v24 monograph + chunk re-seed)
+- If you get migration errors, delete the app data and restart (or bump `CURRENT_SCHEMA_VERSION` in schema.ts and add a new migration)
 
 ### TypeScript errors after pulling changes
 ```bash

@@ -173,8 +173,10 @@ literals, not shared constants.
 
 ### 4.2 Database — migration v20
 
-Schema versioning today: `CURRENT_SCHEMA_VERSION = 19` in `src/db/schema.ts`,
-migrations registered in the `MIGRATIONS` array in `src/db/migrations.ts`.
+Schema versioning: `CURRENT_SCHEMA_VERSION` in `src/db/schema.ts` (24 at the
+time of writing; 19 when this plan was first drafted — the RAG migrations
+v21–v24 landed in between), migrations registered in the `MIGRATIONS` array
+in `src/db/migrations.ts`.
 Follow the established v16+ pattern: defensive `try/catch` around each ALTER,
 soft-delete `deleted_at` tombstone, then
 `UPDATE schema_version SET version = 20;`.

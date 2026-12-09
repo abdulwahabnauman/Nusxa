@@ -93,7 +93,7 @@
 | B2 | ✅ FIXED `6a3c6f7` | **Chat deep-link context silently dropped.** Medicine detail navigated to `/chat` with `{ medicineId, medicineName }`, but `chat.tsx` never read the params. | `app/medicine/[id].tsx` → `app/chat.tsx` | Feature visibly did nothing |
 | B3 | ✅ FIXED `3937be1`, `f8dc442` | **Export only backed up TODAY's dose records.** Export now includes the FULL dose history (export v3). | `src/utils/export.ts` | Data loss on restore-to-new-phone |
 | B4 | ✅ FIXED `78a2918` | **Tap-to-focus didn't focus.** Scan screen now maps the tap point to real focus coordinates instead of magic offsets. | `app/scan.tsx` | Blurry photo capture |
-| B5 | ⬜ OPEN | **Markdown bubbles break dark mode.** `MarkdownText` hardcodes light-only colors (`#1F2937`, `#F3F3F0`, `#686863`) — used by AI chat responses. | `src/components/ui/MarkdownText.tsx` | Unreadable/ugly chat in dark theme |
+| B5 | ✅ FIXED `a2db1ad` | **Markdown bubbles break dark mode.** `MarkdownText` now builds its styles from the live theme tokens (`useTheme`), so chat answers and bold/italic spans follow dark mode instead of hardcoded light colors. | `src/components/ui/MarkdownText.tsx` | Unreadable/ugly chat in dark theme |
 | B6 | ✅ FIXED `9473d0e` | **Hardcoded `#ccc` border** in History list styles — removed as part of the swipe-actions rewrite (now themed tokens). | `app/(tabs)/history.tsx` | Theme inconsistency |
 | B7 | ✅ FIXED `6a3c6f7` | **"All" analytics period was actually 365 days.** Now a real full-range picker over the earliest record. | `app/analytics.tsx` | Misleading stats |
 | B8 | ✅ FIXED `3937be1` | **Schema version constants disagreed** (`SCHEMA_VERSION = 3` vs `CURRENT_SCHEMA_VERSION = 15`); migrations now store the real version consistently. | `src/db/schema.ts`, `src/db/migrations.ts` | Future migration risk |
@@ -106,22 +106,22 @@
 |---|--------|---------|-------|
 | H1 | 🔮 FUTURE | **Education Library** — full DB layer still in the codebase from the original build; the UI was intentionally pulled when Learn became "Your Medicines." Dormant, not missing — a candidate to revive later, not a gap to close now. |
 | H2 | ✅ FIXED `6442a2a` | **Reminder escalation** — Settings toggle shipped + notification backend reads it (escalating reminders when a dose stays untaken past the window). |
-| H3 | ⬜ OPEN | **`explainMedicine()`** exported in `src/ai/pipeline.ts` but never called anywhere. |
+| H3 | ✅ FIXED `6f629b7` | **`explainMedicine()`** is now wired to the "Explain in simple words" action on medicine detail. |
 | H4 | ✅ FIXED `664f8cf` | **Validation toolkit** wired into the review + schedule screens (time format, conflicts, duplicates, missing fields). |
 | H5 | ✅ FIXED `fa032f4` | **Medicine edit/delete** — full edit (name/dosage/times/inventory), pause course, delete with Undo on the medicine detail screen. |
 | H6 | ✅ FIXED `78a2918`, `f33fd4f` | **`date_of_birth`** collected in onboarding (fully skippable) + Settings, and used wherever required: emergency card, doctor-visit/analytics PDFs (age), medicine detail. |
-| H7 | ⬜ OPEN | **Education/[medicineId] context** — route exists but is only reachable via the Learn tab's own-medicine list. |
+| H7 | ✅ FIXED `6f629b7` | **Education/[medicineId] context** — the Learn tab's own-medicine list and the medicine detail screen both link to the per-medicine article route. |
 
 ### 1.3 Dead code & leftovers
 
-- ⬜ OPEN — **dead config constants** in `src/constants/config.ts` (`MAX_IMAGE_SIZE_BYTES`, `SUPPORTED_IMAGE_FORMATS`, `MAX_RETAINED_IMAGES`; `SNOOZE_MINUTES` is now live via the snooze setting, `UNDO_WINDOW_SECONDS` still unused).
+- ✅ FIXED — **dead config constants**: `MAX_IMAGE_SIZE_BYTES`, `SUPPORTED_IMAGE_FORMATS`, `UNDO_WINDOW_SECONDS` and `SNOOZE_MINUTES` are gone; `MAX_RETAINED_IMAGES` is the only retention constant left and it is used by `src/utils/archiveImages.ts`.
 - ⬜ PARTIAL — **unused imports**: `deleteMedicine`/`Linking` in `app/medicine/[id].tsx` are now used (H5 + refill); re-audit the rest.
-- ⬜ OPEN — **unused type** `MedicineWithSchedule` (`src/types/models.ts`).
+- ✅ FIXED — **`MedicineWithSchedule`** no longer exists in `src/types/models.ts`.
 - ✅ FIXED `f13dfc8` — **react-query overhead**: now actually adopted for list reads instead of sitting idle.
 - ✅ FIXED `e48a4de` — **`env.example` junk line** cleaned; **`improvements.txt`** deleted.
-- ⬜ OPEN — `app/review.tsx` stale "Phase 5/6" comment.
+- ✅ FIXED — `app/review.tsx` stale "Phase 5/6" comment is gone.
 - ✅ FIXED `e48a4de` — **root clutter**: all 11 summary markdown files + `project.zip` moved into `docs/`.
-- ⬜ OPEN — `console.log`/`warn` leftovers in `notifications.ts`, `kv.ts`, `education.ts`, `database.ts`.
+- ✅ FIXED — **`console.log`/`warn` leftovers**: remaining calls are error paths or `__DEV__`-gated diagnostics (`notifications.ts`, `kv.ts`, `education.ts`, `database.ts`, `ai/client.ts`).
 
 ### 1.4 i18n violations (hardcoded English — breaks Urdu/RTL requirement)
 
@@ -174,7 +174,7 @@
 
 ### Finish what's half-built (highest ROI)
 1. 🔮 FUTURE — **Education Library UI** (browse/search, category tabs, bookmarks, reading progress, per-medicine articles) — shipped once, then shelved in favor of Learn = Your Medicines. Only worth reviving if a real content library gets reprioritized.
-2. ⬜ OPEN — **`explainMedicine()` wiring** ("Explain in simple words" on medicine detail).
+2. ✅ FIXED `6f629b7` — **`explainMedicine()` wiring** ("Explain in simple words" on medicine detail).
 3. ✅ FIXED `6442a2a` — **Reminder escalation toggle + behavior** shipped end-to-end.
 4. ✅ FIXED `fa032f4` — **Medicine edit/delete** shipped (edit, pause, delete with Undo).
 
@@ -243,8 +243,8 @@
 ## Summary
 
 **Resolved in the Aug 2026 hardening pass** (do not re-report):
-- **Bugs:** B1, B2, B3, B4, B6, B7, B8, B9, B10 (only B5 remains).
-- **Half-built:** H2, H4, H5, H6 (H3 explainMedicine, H7 links remain).
+- **Bugs:** B1, B2, B3, B4, B6, B7, B8, B9, B10, B5 (all fixed).
+- **Half-built:** H2, H3, H4, H5, H6, H7 (all fixed).
 - **Shelved for future revival:** H1 Education Library UI + the matching Suggested Feature — built, then intentionally removed from the UI, DB layer and routes still in place.
 - **Config/native:** arm64, mic permission removed, worker↔app model-constant drift, eas.json iOS profiles.
 - **Performance/data:** N+1 kills, react-query adoption, schema versioning, tests (75), full-state export/import v3, encrypted backups, `scheduled_time` index, soft-delete tombstones, docs consolidation, env cleanup.
@@ -253,11 +253,10 @@
 
 **Still open (highest value first):**
 1. §1.4 i18n sweep + UX1/UX2 (the bilingual requirement is still only partially met).
-2. H7 links + H3 explainMedicine wiring.
-3. B5 MarkdownText dark-mode colors; remaining hardcoded hexes (UX7).
-4. Dead-code leftovers (§1.3), `console.log` stripping (CQ11), `as any` casts in `savePrescription` (CQ6).
-5. Remaining UX polish: Undo everywhere (UX11), capture preview (UX13), OCR confidence editing (UX14), empty states (UX24), daypart grouping (UX10).
-6. Features backlog: caregiver mode, voice output, vitals log, multi-profile, push notifications, true cloud sync.
+2. Remaining hardcoded hexes (UX7).
+3. Dead-code leftovers (§1.3), `console.log` stripping (CQ11), `as any` casts in `savePrescription` (CQ6).
+4. Remaining UX polish: Undo everywhere (UX11), capture preview (UX13), OCR confidence editing (UX14), empty states (UX24), daypart grouping (UX10).
+5. Features backlog: caregiver mode, voice output, vitals log, multi-profile, push notifications, true cloud sync.
 
 **Shelved, not open (revisit only if reprioritized):**
 - H1 / Suggested Feature #1 — the Education Library UI (browse/search, categories, bookmarks, reading progress). Built once, deliberately removed from the UI in favor of Learn = Your Medicines. Code and schema stay in place for a possible future revival.
