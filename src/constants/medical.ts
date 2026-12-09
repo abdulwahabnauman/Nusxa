@@ -319,7 +319,7 @@ export const DOSAGE_CEILINGS: DosageCeilingRule[] = [
 export const SOUTH_ASIAN_BRAND_TO_GENERIC: Record<string, string[]> = {
   // Proton Pump Inhibitors / Antacids
   'risek': ['omeprazole'],
-  'eziday': ['esomeprazole'],
+  'eziday': ['losartan'],
   'nexum': ['esomeprazole'],
   'pantop': ['pantoprazole'],
   'zopent': ['pantoprazole'],
