@@ -145,6 +145,11 @@ describe('Clinical Knowledge Retrieval (chunked FTS5 + rerank)', () => {
       expect(detectQueryIntent('jardiance weight loss')).toBe('side_effects');
       expect(detectQueryIntent('can I drink tea with azithromycin')).toBe('food');
     });
+
+    it('routes how-to-use questions to administration', () => {
+      expect(detectQueryIntent('ventolin how to use')).toBe('administration');
+      expect(detectQueryIntent('how should I take metformin with meals?')).toBe('food');
+    });
   });
 
   describe('formatRagContextForPrompt', () => {

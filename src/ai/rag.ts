@@ -47,7 +47,7 @@ export interface ClinicalDbLike {
   getAllAsync<T = unknown>(sql: string, params?: (string | number | null)[]): Promise<T[]>;
 }
 
-export type QueryIntent = 'food' | 'timing' | 'interactions' | 'side_effects' | 'safety' | 'indication' | null;
+export type QueryIntent = 'food' | 'timing' | 'interactions' | 'side_effects' | 'safety' | 'indication' | 'administration' | null;
 
 /** Common English and Urdu stopwords to prevent false-positive token matches */
 const STOPWORDS = new Set([
@@ -195,6 +195,10 @@ const INTENT_KEYWORDS: { intent: Exclude<QueryIntent, null>; words: string[] }[]
     intent: 'indication',
     words: ['used for', 'use of', 'indication', 'what is it for', 'what is this for', 'kis liye', 'کا استعمال', 'کس لیے'],
   },
+  {
+    intent: 'administration',
+    words: ['how to use', 'how do i use', 'how to take', 'how should i take', 'inhaler technique', 'technique', 'spacer', 'puff', 'puffs', 'کیسے استعمال'],
+  },
 ];
 
 /** Which sections answer each intent; index 0 is the primary section. */
@@ -205,6 +209,7 @@ const INTENT_SECTIONS: Record<Exclude<QueryIntent, null>, MonographSection[]> = 
   side_effects: ['side_effects'],
   safety: ['contraindications', 'severe_interactions', 'precautions'],
   indication: ['indications'],
+  administration: ['precautions'],
 };
 
 /** Pre-indexed known generic names from monographs for exact token matching */
@@ -287,8 +292,8 @@ const BRAND_MAP: Record<string, string> = {
   vibramycin: 'doxycycline',
   diflucan: 'fluconazole',
   renitec: 'enalapril',
-  zestril: 'enalapril',
-  prinivil: 'enalapril',
+  zestril: 'lisinopril',
+  prinivil: 'lisinopril',
   lasix: 'furosemide',
   aldactone: 'spironolactone',
   lanoxin: 'digoxin',

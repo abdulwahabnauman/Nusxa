@@ -496,6 +496,46 @@ const migration_v20: Migration = {
 };
 
 /**
+ * Upsert every bundled monograph into drug_monographs and keep the FTS index
+ * in sync. Safe to re-run: INSERT OR REPLACE plus a full FTS rebuild.
+ */
+async function seedDrugMonographs(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync(CREATE_DRUG_MONOGRAPHS_TABLE);
+
+  for (const m of DRUG_MONOGRAPHS) {
+    await db.runAsync(
+      `INSERT OR REPLACE INTO drug_monographs
+       (id, generic_name, brand_names, drug_class, indications, food_interactions,
+        contraindications, severe_interactions, side_effects, precautions, content)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+      [
+        m.id,
+        m.generic_name,
+        m.brand_names,
+        m.drug_class,
+        m.indications,
+        m.food_interactions,
+        m.contraindications,
+        m.severe_interactions,
+        m.side_effects,
+        m.precautions,
+        m.content,
+      ],
+    );
+  }
+
+  try {
+    await db.execAsync(CREATE_DRUG_MONOGRAPHS_FTS_TABLE);
+    for (const triggerSql of CREATE_DRUG_MONOGRAPHS_TRIGGERS) {
+      await db.execAsync(triggerSql);
+    }
+    await db.execAsync(`INSERT INTO drug_monographs_fts(drug_monographs_fts) VALUES('rebuild');`);
+  } catch (err) {
+    console.warn('[DB] FTS5 initialization skipped (unsupported module in host environment):', err);
+  }
+}
+
+/**
  * Version 21: Clinical Knowledge Retrieval (RAG with SQLite FTS5)
  * Seeds an authoritative clinical drug monograph database and indexes it
  * using SQLite's FTS5 virtual table with BM25 keyword relevance ranking.
@@ -503,43 +543,9 @@ const migration_v20: Migration = {
 const migration_v21: Migration = {
   version: 21,
   up: async (db) => {
-    // 1. Create drug_monographs table
-    await db.execAsync(CREATE_DRUG_MONOGRAPHS_TABLE);
-
-    // 2. Insert all clinical monographs. runMigrations already wraps every
-    // migration in a transaction, so a nested one here would throw.
-    for (const m of DRUG_MONOGRAPHS) {
-      await db.runAsync(
-        `INSERT OR REPLACE INTO drug_monographs
-         (id, generic_name, brand_names, drug_class, indications, food_interactions,
-          contraindications, severe_interactions, side_effects, precautions, content)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-        [
-          m.id,
-          m.generic_name,
-          m.brand_names,
-          m.drug_class,
-          m.indications,
-          m.food_interactions,
-          m.contraindications,
-          m.severe_interactions,
-          m.side_effects,
-          m.precautions,
-          m.content,
-        ],
-      );
-    }
-
-    // 3. Create FTS5 virtual table and synchronization triggers (with environment guard)
-    try {
-      await db.execAsync(CREATE_DRUG_MONOGRAPHS_FTS_TABLE);
-      for (const triggerSql of CREATE_DRUG_MONOGRAPHS_TRIGGERS) {
-        await db.execAsync(triggerSql);
-      }
-      await db.execAsync(`INSERT INTO drug_monographs_fts(drug_monographs_fts) VALUES('rebuild');`);
-    } catch (err) {
-      console.warn('[DB] FTS5 initialization skipped (unsupported module in host environment):', err);
-    }
+    // runMigrations already wraps every migration in a transaction, so a
+    // nested one here would throw.
+    await seedDrugMonographs(db);
 
     await db.runAsync('UPDATE schema_version SET version = 21;');
   },
@@ -606,6 +612,21 @@ const migration_v23: Migration = {
   },
 };
 
+/**
+ * Version 24: Re-seed monographs and chunks after content changes
+ * (new lisinopril entry; salbutamol inhaler how-to). Both tables are
+ * seed-only: v21/v22 wrote them once, so installed devices would otherwise
+ * keep the old text forever.
+ */
+const migration_v24: Migration = {
+  version: 24,
+  up: async (db) => {
+    await seedDrugMonographs(db);
+    await seedMonographChunks(db);
+    await db.runAsync('UPDATE schema_version SET version = 24;');
+  },
+};
+
 export const MIGRATIONS: Migration[] = [
   migration_v1,
   migration_v2,
@@ -630,6 +651,7 @@ export const MIGRATIONS: Migration[] = [
   migration_v21,
   migration_v22,
   migration_v23,
+  migration_v24,
 ];
 
 /** Run pending migrations */

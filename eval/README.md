@@ -179,7 +179,10 @@ Requirements and behaviour:
   answers under the current judge without re-generating them; each cache
   entry records which judge produced its scores, so mixed caches are visible.
 - Responses are cached in `eval/.rag-quality-cache.json` (gitignored), so
-  re-scoring never re-spends quota; `--fresh` bypasses the cache.
+  re-scoring never re-spends quota; `--fresh` bypasses the cache. If the
+  judge fails after an answer was generated (quota, outage), the answer is
+  still cached and is judged on the next run — generation is never paid for
+  twice.
 - Not part of CI: it spends external quota and its scores are judge-dependent.
   Run it before/after changes to prompts, retrieval, or the compliance gate
   and compare the report.
@@ -215,13 +218,24 @@ The retrieval pass that followed (same day: intent words routed to the right
 section, single-drug context topped up with that drug's other sections, two
 monograph gaps filled, chunks re-seeded by migration v23) re-scored all five
 of those queries fresh at C5 G5 A5. The table above stays the historical
-baseline to beat.
+Groq-judged baseline.
 
-Partial re-measurement after that pass (2026-12-09, Gemini judge, 15 of 50
-queries cached — the rest were still quota-bound on answer generation):
-context relevance 4.93, groundedness 5.00, answer relevance 5.00, zero
-guardrail replacements. Judge labels differ between these two measurements;
-re-judge the whole set with `--rejudge` before comparing them directly.
+Full re-measurement under the Gemini judge (2026-12-09, all 50 queries,
+0 errors, 0 guardrail replacements) — the current baseline:
+
+| Metric | Mean | Scored ≥ 4 |
+| --- | --- | --- |
+| Context relevance | 4.98 / 5 | 100% |
+| Groundedness | 5.00 / 5 | 100% |
+| Answer relevance | 5.00 / 5 | 100% |
+
+The last sub-4 results this run surfaced were fixed and re-scored, not
+explained away: `zestril cough` revealed that Zestril was aliased to enalapril
+(and no lisinopril monograph existed) — now a real lisinopril entry, migration
+v24; `ventolin how to use` had no administration text and no administration
+intent — both added; `پیراسیٹامول کے مضر اثرات` claimed stomach upset the
+context lacked — now stated in the monograph. Do not compare this table with
+the Groq-judged one above; re-judge the whole set with `--rejudge` first.
 
 Latency numbers from this harness are meaningless for devices — it runs
 in-memory on a laptop.

@@ -20,7 +20,7 @@
   { "q": "پیراسیٹامول کے مضر اثرات", "expect": ["Paracetamol"], "section": "side_effects", "tag": "urdu-script" },
   { "q": "ڈیکلوفینک کے مضر اثرات", "expect": ["Diclofenac"], "section": "side_effects", "tag": "urdu-script" },
   { "q": "خالی پیٹ میٹفارمین", "expect": ["Metformin"], "tag": "urdu-script" },
-  { "q": "zestril cough", "expect": ["Enalapril"], "section": "side_effects", "tag": "brand" },
+  { "q": "zestril cough", "expect": ["Lisinopril"], "section": "side_effects", "tag": "brand" },
   { "q": "doodh ke sath risek", "expect": ["Omeprazole"], "section": "food_interactions", "tag": "roman-urdu" },
   { "q": "amoxil with food", "expect": ["Amoxicillin"], "section": "food_interactions", "tag": "brand" },
   { "q": "can I take augmentin with milk?", "expect": ["Amoxicillin"], "section": "food_interactions", "tag": "brand" },

@@ -337,6 +337,7 @@ export const SOUTH_ASIAN_BRAND_TO_GENERIC: Record<string, string[]> = {
   'rovista': ['rosuvastatin'],
   'xplendid': ['rosuvastatin'],
   'zestril': ['lisinopril'],
+  'prinivil': ['lisinopril'],
   'angispan': ['nitroglycerin'],
   'dilgard': ['diltiazem'],
   'cordarone': ['amiodarone'],

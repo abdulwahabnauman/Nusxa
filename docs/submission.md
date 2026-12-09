@@ -182,13 +182,13 @@ Web mode is **not supported** (no pinned `react-native-web`; see `readme.md`).
 
 ## 7. Testing & Verification
 
-Automated checks present in the repository and their **actual results** (latest full run: 2026-12-08, Windows, Node v22.23.5):
+Automated checks present in the repository and their **actual results** (latest full run: 2026-12-09, Windows):
 
 | Check | Command | Result |
 | ----- | ------- | ------ |
-| Unit tests (Jest + jest-expo, 24 suites / 273 tests) | `npm test` | **PASS** — 24/24 suites, 273/273 tests |
+| Unit tests (Jest + jest-expo, 24 suites / 274 tests) | `npm test` | **PASS** — 24/24 suites, 274/274 tests |
 | RAG retrieval golden set (50 bilingual queries, real FTS5) | `npm run eval:rag` | **PASS** — hit@1 100%, hit@5 100%, MRR 1.00, section-fit@3 100% |
-| RAG answer-quality eval (LLM-as-judge over the real answer path) | `npm run eval:quality` | **PASS (manual; needs `GROQ_API_KEY`, optional `GEMINI_API_KEY` judge; not in CI)** — 2026-12-08 baseline, 50/50 by a Groq judge: context 4.68/5, groundedness 4.90/5, answer 4.98/5, zero compliance-gate replacements; 2026-12-09 partial, 15/50 by a Gemini judge: 4.93 / 5.00 / 5.00, zero replacements |
+| RAG answer-quality eval (LLM-as-judge over the real answer path) | `npm run eval:quality` | **PASS (manual; needs `GROQ_API_KEY`, optional `GEMINI_API_KEY` judge; not in CI)** — 2026-12-09 full run, 50/50 by a Gemini judge: context 4.98/5, groundedness 5.00/5, answer 5.00/5, 100% scored ≥4 on every axis, zero compliance-gate replacements (historical Groq-judged baseline 2026-12-08: 4.68 / 4.90 / 4.98) |
 | Static type checking (strict TS) | `npx tsc --noEmit` | **PASS** — no diagnostics |
 | Lint (ESLint 9 + eslint-config-expo) | `npm run lint` | **PASS** — 0 errors, 4 pre-existing warnings (exhaustive-deps / unused var) |
 | OCR golden-set evaluation | `npm run eval` | **PASS on synthetic fixtures** — first run 2026-09-03 through the deployed worker proxy: 3/3 samples scored, the blank-paper negative returned zero medicines (no hallucination), and the 2100px page plus its 1568px-downscaled twin both scored 100% on name/dosage/frequency/duration. Synthetic typed pages only — real anonymized prescriptions remain the prerequisite for a meaningful accuracy figure |
@@ -198,7 +198,7 @@ Unit test scope (`src/**/__tests__/`): prescription validation, inventory/refill
 
 ```text
 TypeScript: PASS
-Tests:      PASS (273/273)
+Tests:      PASS (274/274)
 RAG eval:   PASS (hit@1 100%, MRR 1.00)
 Lint:       PASS (0 errors, 4 warnings)
 Build:      Not verified in the current environment

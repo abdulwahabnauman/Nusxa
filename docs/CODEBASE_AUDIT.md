@@ -45,8 +45,8 @@
 >   hit@1, 0% for Urdu-script questions, an unordered `LIKE` fallback and a
 >   distractor outranking the asked-about drug. Fixes: Unicode-aware query
 >   cleaning + Urdu-script drug aliases; section-level chunks
->   (`drug_monograph_chunks`, migration v22; re-seeded by v23 after two
->   monograph content corrections) with weighted BM25 (name columns
+>   (`drug_monograph_chunks`, migration v22; re-seeded by v23/v24 after
+>   monograph content corrections and additions) with weighted BM25 (name columns
 >   10/8 vs content 1); two-pass FTS (entity + topic) so a drug is never dropped
 >   for not repeating the topic word; deterministic reranking by name hit +
 >   intent-section fit (with word-boundary matching — "رات" inside "اثرات" no
@@ -55,7 +55,7 @@
 > - **Evaluated, not assumed:** `npm run eval:rag` (new, in CI) scores 50
 >   bilingual golden queries against real FTS5 — currently hit@1 100%, hit@5
 >   100%, MRR 1.00, section-fit@3 100% (pre-hardening probe baseline: 62% / 81%
->   / 0.71). Jest is now 24 suites / 273 tests.
+>   / 0.71). Jest is now 24 suites / 274 tests.
 > - **Safety:** deterministic prompt-injection screen (flags attempts, hardens
 >   the system prompt, never blocks a legitimate clinical question), and an
 >   output compliance gate that replaces — not merely annotates — responses
@@ -67,14 +67,17 @@
 > - **Answer quality, measured:** `npm run eval:quality` (new, manual — needs
 >   `GROQ_API_KEY`, not in CI) runs the real path — retrieve, generate with the
 >   app's prompt/model, apply the compliance gate — then scores every answer
->   1–5 on the RAG triad with an LLM judge. Baseline 2026-12-08, 50/50 queries:
->   context relevance 4.68 (84% ≥ 4), groundedness 4.90 (96% ≥ 4), answer
->   relevance 4.98 (100% ≥ 4), zero guardrail replacements. Every sub-4 result
->   traces to a tangential retrieved section, not a generation or safety
->   failure. Jest is now 24 suites / 273 tests.
-> - **Still open:** real-device retrieval latency benchmark, section-selection
->   improvements for the weakest quality-eval queries (`celebrex stomach`,
->   `jardiance weight loss`, azithromycin/tea, diclofenac/kidney), broader
+>   1–5 on the RAG triad with an LLM judge. Current baseline 2026-12-09, 50/50
+>   queries scored by a Gemini judge: context relevance 4.98, groundedness
+>   5.00, answer relevance 5.00 — 100% scored ≥ 4 on every axis, zero
+>   guardrail replacements (historical Groq-judged baseline 2026-12-08:
+>   4.68 / 4.90 / 4.98 — not comparable across judges). The eval keeps paying
+>   for itself: it caught the broad `you have` diagnosis pattern, a Zestril →
+>   enalapril alias error (Zestril is lisinopril — a lisinopril monograph now
+>   exists), missing salbutamol administration text + intent routing, and an
+>   ungrounded "stomach upset" claim, all fixed and re-scored. Jest is now
+>   24 suites / 274 tests.
+> - **Still open:** real-device retrieval latency benchmark, broader
 >   real-world query coverage in the golden set, and the
 >   i18n/encryption/large-screen items above.
 
