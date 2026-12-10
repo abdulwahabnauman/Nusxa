@@ -35,6 +35,7 @@ project.zip
 
 # Expo generated native project
 android/
+ios/
 
 # Generated launch video output
 Brag/
