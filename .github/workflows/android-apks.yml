@@ -1,0 +1,60 @@
+name: Android release APKs
+
+# Manual only: produces two release APKs (universal + arm64-v8a).
+# Release builds are signed with the project's debug keystore, so they are
+# installable on any device but not Play-Store-ready.
+on:
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: universal
+            gradleArgs: ""
+          - label: arm64
+            gradleArgs: "-PreactNativeArchitectures=arm64-v8a"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm ci
+      # android/ is generated (gitignored); prebuild recreates it from app.json
+      - name: Generate native Android project
+        env:
+          EXPO_NO_TELEMETRY: 1
+        run: npx expo prebuild --platform android --no-install
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+      - name: Build release APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease ${{ matrix.gradleArgs }}
+      - name: Rename APK with version and ABI
+        run: |
+          version=$(node -p "require('./package.json').version")
+          cp android/app/build/outputs/apk/release/app-release.apk \
+            "Nusxa-${version}-${{ matrix.label }}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nusxa-apk-${{ matrix.label }}
+          path: Nusxa-*.apk
+          retention-days: 14
